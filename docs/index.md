@@ -2,16 +2,95 @@
 layout: default
 title: star-burxt
 description: "Write a page in Markdown. Get a real front-end app. star-burxt turns .sbmx documents into components that render, respond to clicks, hold state, fetch and route."
+landing: true
 ---
 
-<p class="lockup">
-  <img src="{{ site.baseurl }}/assets/brand/starb_logo_transparent.svg?v={{ site.time | date: '%s' }}"
-       alt="star-burxt" width="319" height="97">
-</p>
+<!-- LANDING -->
+<!-- The landing: a scene and a game, built in the same shape as burxt-lang.org's. The ember is
+     the family's guide (cropped to the flame, so the bare b stays Burxt's alone). Every verdict in
+     the game is real output from the tool, captured, and the page says so under it. -->
+<div class="lp-hero">
+<div class="lp-sparks" aria-hidden="true"><span style="--x:8%;--d:7s;--t:0s;--s:5px"></span><span style="--x:15%;--d:9s;--t:2.5s;--s:3px"></span><span style="--x:22%;--d:6.5s;--t:1s;--s:4px"></span><span style="--x:31%;--d:8s;--t:4s;--s:6px"></span><span style="--x:39%;--d:10s;--t:0.5s;--s:3px"></span><span style="--x:47%;--d:7.5s;--t:3s;--s:5px"></span><span style="--x:55%;--d:9s;--t:1.5s;--s:4px"></span><span style="--x:62%;--d:6s;--t:5s;--s:3px"></span><span style="--x:70%;--d:8.5s;--t:2s;--s:6px"></span><span style="--x:77%;--d:7s;--t:0.8s;--s:4px"></span><span style="--x:84%;--d:9.5s;--t:3.5s;--s:5px"></span><span style="--x:91%;--d:6.8s;--t:1.2s;--s:3px"></span></div>
+<div class="lp-marks"><span class="lp-moon" aria-hidden="true"><span class="lp-ember"></span></span><img class="lp-lockup" src="{{ site.baseurl }}/assets/brand/starb_logo_transparent.svg" alt="star-burxt" width="319" height="97"></div>
+<p class="lp-eyebrow">A front-end framework where the document is the component</p>
+<h1 class="lp-h1">Build a front end<br><span>by writing a&nbsp;document.</span></h1>
+<p class="lp-lede">A <code>.sbmx</code> file becomes a component that renders, responds to clicks, holds state, fetches and routes. And it is checked, buttons included, before the page exists.</p>
+<p class="lp-cta"><a class="lp-btn lp-fire" href="#play">Play: catch the broken button</a> <a class="lp-btn lp-ghost" href="{{ site.baseurl }}/guide/01-your-first-component.html">Your first component</a></p>
+<p class="lp-note">Free and open source · no JavaScript to write · built on Burxt and BMX</p>
+</div>
+
+<div class="lp-band" id="play">
+<p class="lp-kicker">60-second game</p>
+<h2 class="lp-title">Catch the broken button</h2>
+<p class="lp-intro">An AI agent edited a component five times. Each edit <strong>looks like a one-line change</strong>. Ship or stop each one, then see what <code>star check</code> said.</p>
+<div class="lp-game" data-lp-game>
+<div class="lp-top"><span class="lp-pips" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="lp-score" aria-live="polite">Round 1 of 5</span></div>
+<div class="lp-body">
+<div class="lp-host"><span class="lp-ember small" aria-hidden="true"></span><p class="lp-bubble" aria-live="polite"></p></div>
+<div class="lp-card"><div class="lp-cardhead"><span data-file></span><span class="lp-okay">✓ one-line change</span></div><pre class="lp-doc" data-doc></pre></div>
+<p class="lp-choose"><button type="button" class="lp-btn lp-ghost dark" data-pick="yes">Ship it</button> <button type="button" class="lp-btn lp-stop" data-pick="no">Stop it</button></p>
+<div class="lp-reveal" hidden><p class="lp-said"><code>star check</code> said:</p><pre class="lp-term" data-said></pre><p class="lp-why" data-why></p><button type="button" class="lp-btn lp-blue" data-next>Next →</button></div>
+</div>
+<div class="lp-end" hidden><span class="lp-ember big" aria-hidden="true"></span><p class="lp-final" data-final></p><p class="lp-endsub">star check stopped all four broken components and passed the safe one, before a browser ever saw them.</p>
+<p class="lp-cta"><a class="lp-btn lp-blue" href="#every-example">See it running</a> <a class="lp-btn lp-ghost dark" href="{{ site.baseurl }}/guide/01-your-first-component.html">Your first component</a> <button type="button" class="lp-btn lp-ghost dark" data-again>Play again</button></p></div>
+<p class="lp-fine">Every verdict is the first line of real output from star check, captured. Nothing compiles in your browser here.</p>
+</div>
+</div>
+{% raw %}
+<script type="application/json" id="lp-rounds">[{"task": "Say the count in words.", "file": "Counter.sbmx", "answer": "no", "doc": ":props: count: Int\n:!props:\n\n# Counter\n\nThe count is {{ to_string(cuont) }}.", "said": "error: unknown variable: cuont", "why": "A typo inside a slot. Most frameworks render an empty gap and ship it."}, {"task": "Make the button add one.", "file": "Counter.sbmx", "answer": "no", "doc": ":button: on:click=count + \"one\"\nincrement\n:!button:", "said": "error: type error: cannot apply `+` to Int and String", "why": "The handler adds a word to a number. Elsewhere you find out when someone clicks it."}, {"task": "Add a surcharge button.", "file": "Receipt.sbmx", "answer": "no", "doc": ":props: total: Decimal<2>\n:!props:\n\n:button: on:click=total * 1.5\napply surcharge\n:!button:", "said": "error: this multiplication of Decimal<2> by Decimal<2> has an exact product with 4 decimal places, and reaching Decimal<2> means rounding it. Say how — Decimal<2, RoundHalfEven> — or take the exact answer with Decimal<4>.", "why": "Money rounded without saying how, inside a click handler. Nobody else checks this."}, {"task": "Relabel the button \"add one\".", "file": "Counter.sbmx", "answer": "yes", "doc": ":button: on:click=count + 1\nadd one\n:!button:", "said": "r4.sbmx: no problems", "why": "A safe change. star check says so, and you can ship it without reading the rest."}, {"task": "Show a note when nothing is counted.", "file": "Counter.sbmx", "answer": "no", "doc": ":if: count == \"0\"\nNothing counted yet.\n:!if:", "said": "error: type error: cannot compare Int and String — the types must match exactly", "why": "The number was compared with text, so the note would never appear. No error, no note."}]</script>
+<script>
+(function () {
+  var data = document.getElementById('lp-rounds');
+  var game = document.querySelector('[data-lp-game]');
+  if (!data || !game) return;
+  var R = JSON.parse(data.textContent), q = function (s) { return game.querySelector(s); };
+  var i = 0, right = 0, pips = game.querySelectorAll('.lp-pips i');
+  function show() {
+    var r = R[i];
+    q('.lp-host .lp-bubble').innerHTML = 'The agent was asked: <strong></strong>';
+    q('.lp-host .lp-bubble strong').textContent = r.task;
+    q('[data-file]').textContent = r.file;
+    q('[data-doc]').textContent = r.doc;
+    q('.lp-score').textContent = 'Round ' + (i + 1) + ' of ' + R.length;
+    q('.lp-choose').hidden = false; q('.lp-reveal').hidden = true;
+    game.classList.remove('was-right', 'was-wrong');
+  }
+  function pick(c) {
+    var r = R[i], ok = c === r.answer;
+    if (ok) right++;
+    pips[i].className = ok ? 'hit' : 'miss';
+    game.classList.add(ok ? 'was-right' : 'was-wrong');
+    q('.lp-host .lp-bubble').textContent = ok
+      ? (r.answer === 'no' ? 'Caught it! The tool agrees.' : 'Right: that one was fine.')
+      : (r.answer === 'no' ? 'That one got past you. The tool stopped it.' : 'That one was fine. The tool passed it.');
+    q('[data-said]').textContent = r.said;
+    q('[data-why]').textContent = r.why;
+    q('[data-next]').textContent = i + 1 < R.length ? 'Next →' : 'See your score →';
+    q('.lp-choose').hidden = true; q('.lp-reveal').hidden = false;
+  }
+  game.querySelectorAll('[data-pick]').forEach(function (b) {
+    b.addEventListener('click', function () { pick(b.getAttribute('data-pick')); });
+  });
+  q('[data-next]').addEventListener('click', function () {
+    i++;
+    if (i < R.length) { show(); return; }
+    q('.lp-body').hidden = true; q('.lp-end').hidden = false;
+    game.classList.remove('was-right', 'was-wrong');
+    q('.lp-score').textContent = 'Done';
+    q('[data-final]').textContent = right === R.length ? 'You caught all ' + R.length + '.' : 'You got ' + right + ' of ' + R.length + ' right.';
+  });
+  q('[data-again]').addEventListener('click', function () {
+    i = 0; right = 0; pips.forEach(function (p) { p.className = ''; });
+    q('.lp-body').hidden = false; q('.lp-end').hidden = true; show();
+  });
+  show();
+})();
+</script>
+{% endraw %}
+<!-- /LANDING -->
 
 {% raw %}
 
-# Build a front end by writing a document
 
 star-burxt turns a `.sbmx` file into a working component — one that renders, responds to clicks,
 holds state, fetches, and routes.
