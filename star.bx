@@ -1,7 +1,7 @@
 // ============================================================================
 // star.bx — star-burxt: what gives a BMX document life.
 //
-//     dependency  star  https://github.com/andrecorugda/star-burxt  v0.2.0
+//     dependency  star  https://github.com/andrecorugda/star-burxt  v0.3.0
 //     use "star/star.bx";
 //
 // BMX describes where an expression goes. It does not know what `for` means, or
@@ -272,6 +272,53 @@ pure function star_mentions(haystack: String, needle: String) -> Bool {
     return false;
 }
 
+// Does this EXPRESSION use the variable `name` — as a whole identifier, outside any string literal,
+// and not as a field after a dot?
+//
+// **`star_mentions` answered this question and it is a substring search.** `:for: pr in problems(m)`
+// with `on:click=Msg.Problem(key)` was refused by STAR-E007 for naming `pr`, because `pr` is inside
+// `Problem` — a correct handler, refused, in the real caller that found it (comet's problem list). The
+// refusal itself is right and stays: a handler that DOES name the loop variable compiles to a name out
+// of scope. What was wrong is the question used to ask whether it does. Three ways text can contain
+// the name without the expression naming the variable, and each is excluded:
+//
+//   inside an identifier    `Problem`, `prefix`, `apr`          — the byte either side is a word byte
+//   after a dot             `m.pr`, `Msg.pr`                    — a field or a variant, not the binding
+//   inside a literal        `Msg.Lang("pr")`                    — text the compiler never resolves
+pure function star_names_variable(expression: String, name: String) -> Bool {
+    let n: Int = len(name);
+    if n == 0 { return false; }
+    let width: Int = len(expression);
+    let mutable i: Int = 0;
+    while i < width {
+        let b: Int = byte_at(expression, i);
+        if b == 34 {
+            i += 1;
+            while i < width && byte_at(expression, i) != 34 {
+                if byte_at(expression, i) == 92 { i += 1; }
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if star_is_word_byte(b) {
+            let from: Int = i;
+            while i < width && star_is_word_byte(byte_at(expression, i)) { i += 1; }
+            if i - from == n && substring(expression, from, n) == name {
+                if from == 0 || byte_at(expression, from - 1) != 46 { return true; }
+            }
+            continue;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+// A byte that can be part of a Burxt identifier: a letter, a digit, an underscore.
+pure function star_is_word_byte(b: Int) -> Bool {
+    return (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95;
+}
+
 // ---- head parsing, which is the host's job and not the format's --------------
 //
 // Byte codes rather than character literals, and `byte_at`/`substring` rather than
@@ -355,6 +402,11 @@ pure function star_event_is_wired(name: String) -> Bool {
     return star_in_set(name,
         // pointer and mouse
         " click dblclick contextmenu pointerdown pointerup pointermove pointerenter pointerleave"
+        // **star's own two, which are not DOM events and are why they are here at all.** `track` is
+        // a whole drag — down, every move, up — with the pointer captured, because one `on:` per
+        // element made `pointermove` and `pointerup` on the same splitter impossible to write.
+        // `file` is a picked or dropped file, read and delivered with its bytes. See the driver.
+        + " track file"
         + " mousedown mouseup mouseenter mouseleave mouseover mouseout"
         // keyboard
         + " keydown keyup"
@@ -484,6 +536,94 @@ pure function star_is_element(name: String) -> Bool {
     return star_takes_phrasing(name) || star_is_void(name) || star_takes_flow(name);
 }
 
+
+// **A `<textarea>` opens with a newline the HTML parser will eat.** The parser drops ONE line feed
+// straight after `<textarea>` — it is in the tokenizer's rules, not a browser quirk — so a field
+// whose text starts with a blank line lost it on every paint, and the reconciler then wrote the
+// shortened text back over what the person had typed: a code editor deleted the visitor's first
+// blank line each time they typed. comet worked around it by prefixing a newline itself.
+//
+// Fixed here, where the markup is made, rather than in the reconciler: by the time `reconcile.js`
+// sees the parsed template the newline is already gone and nothing there can tell a field that
+// started with one from a field that did not. And a server-rendered first paint goes through the same
+// parser with no reconciler at all. So star gives the parser its newline to drop, every time, and the
+// field's text arrives exact on both paths. `<pre>` has the same rule and is not done here — nothing
+// writes `<pre>` text that starts with a blank line yet, and changing it moves committed pages.
+pure function star_with_lead(name: String, content: String) -> String {
+    if name != "textarea" { return content; }
+    if len(content) == 0 { return "html_text(\"\\n\")"; }
+    return "html_text(\"\\n\"), " + content;
+}
+
+// The event a head binds, or the empty String when it binds none.
+pure function star_event_here(head: String) -> String {
+    match star_event_part(head) {
+        None => { return ""; }
+        Some(part) => { return star_event_name(part); }
+    }
+}
+
+// The value a head gives `name`, quotes off — `type=file` -> Some("file"). Only at a token start, so
+// `data-type=x` is not `type`. Reads exactly the spelling `star_attrs_of` reads: unquoted runs to a
+// separator, quoted runs to the closing quote.
+pure function star_head_word(head: String, name: String) -> Option<String> {
+    let want: String = name + "=";
+    let n: Int = len(want);
+    let width: Int = len(head);
+    let mutable i: Int = 0;
+    while i + n <= width {
+        if star_at_token_start(head, i) && substring(head, i, n) == want {
+            let mutable j: Int = i + n;
+            if j < width && byte_at(head, j) == 34 {
+                let from: Int = j + 1;
+                j = from;
+                while j < width && byte_at(head, j) != 34 { j += 1; }
+                return Option.Some(substring(head, from, j - from));
+            }
+            let from: Int = j;
+            while j < width && !star_separates(byte_at(head, j)) { j += 1; }
+            return Option.Some(substring(head, from, j - from));
+        }
+        i += 1;
+    }
+    return Option.None;
+}
+
+pure function star_head_word_or(head: String, name: String, otherwise: String) -> String {
+    match star_head_word(head, name) {
+        None => { return otherwise; }
+        Some(v) => { return v; }
+    }
+}
+
+// The head with one attribute NAME respelled, at a token start — `max-bytes=` is the author's word
+// and `data-star-max-bytes` is the driver's, so the page carries no attribute HTML does not define.
+pure function star_head_renamed(head: String, from: String, to: String) -> String {
+    let want: String = from + "=";
+    let n: Int = len(want);
+    let mutable i: Int = 0;
+    while i + n <= len(head) {
+        if star_at_token_start(head, i) && substring(head, i, n) == want {
+            return substring(head, 0, i) + to + "=" + substring(head, i + n, len(head) - i - n);
+        }
+        i += 1;
+    }
+    return head;
+}
+
+// Digits only, not all zeros, and short enough to be an Int.
+pure function star_is_count(text: String) -> Bool {
+    if len(text) == 0 || len(text) > 15 { return false; }
+    let mutable nonzero: Bool = false;
+    let mutable i: Int = 0;
+    while i < len(text) {
+        let b: Int = byte_at(text, i);
+        if b < 48 || b > 57 { return false; }
+        if b != 48 { nonzero = true; }
+        i += 1;
+    }
+    return nonzero;
+}
 
 // ---- keys, which are a prerequisite rather than an optimisation ---------------
 //
@@ -806,9 +946,59 @@ function star_emit_stmts(source: String, known: [StarKnown], marker: String, blo
                 // What is left of the head once `on:` and `key` are off it is attributes.
                 let with_child: String = star_head_without_key(star_head_without_event(fenced.head));
                 let bare_head: String = star_head_without_child(with_child);
+                // **`on:file` takes a size limit, and the limit is the component's to state.** A
+                // file's bytes cross into the module as text, so a limit nobody wrote is a page that
+                // tries to copy a 2 GB video into wasm memory because somebody dropped one. Refused
+                // in both directions: an `on:file` with no limit, and a limit on an element that
+                // reads no file — which would be a number that limits nothing.
+                let event_here: String = star_event_here(fenced.head);
+                match star_head_word(bare_head, "max-bytes") {
+                    None => {
+                        if event_here == "file" {
+                            return Result.Error("STAR-E028 at " + star_at(source, fenced.offset)
+                                + ": `on:file` delivers a file's bytes to your handler, so it needs"
+                                + " the largest file you will take, in bytes — a bigger one arrives"
+                                + " REFUSED rather than read. Write it before the event:"
+                                + " `:" + fenced.name + ": max-bytes=2097152 on:file=…`");
+                        }
+                    }
+                    Some(limit) => {
+                        if event_here != "file" {
+                            return Result.Error("STAR-E028 at " + star_at(source, fenced.offset)
+                                + ": `max-bytes=` limits the files `on:file` reads, and this `"
+                                + fenced.name + "` has no `on:file`. Add the event, or remove the"
+                                + " limit");
+                        }
+                        if !star_is_count(limit) {
+                            return Result.Error("STAR-E028 at " + star_at(source, fenced.offset)
+                                + ": `max-bytes=" + limit + "` must be a whole number of bytes"
+                                + " written out, greater than zero — `max-bytes=2097152` for 2 MiB."
+                                + " It is read by the driver before your code runs, so it cannot be"
+                                + " an expression");
+                        }
+                    }
+                }
+                if event_here == "file" {
+                    let kind: String = star_head_word_or(bare_head, "type", "");
+                    if fenced.name == "input" && kind != "file" {
+                        return Result.Error("STAR-E027 at " + star_at(source, fenced.offset)
+                            + ": `on:file` on an `input` reads the files somebody PICKED, and only"
+                            + " `type=file` has any. Write `:input: type=file max-bytes=… on:file=…`"
+                            + " — or put `on:file` on the element files are DROPPED on");
+                    }
+                    if fenced.name != "input" && (star_is_void(fenced.name)
+                        || fenced.name == "textarea" || fenced.name == "select"
+                        || fenced.name == "option") {
+                        return Result.Error("STAR-E027 at " + star_at(source, fenced.offset)
+                            + ": `on:file` reads a file from an `input type=file` or from"
+                            + " something a file is dropped ON, and a `" + fenced.name + "` is"
+                            + " neither. Use `:input: type=file`, or a `div`, `section` or `main`"
+                            + " as the drop target");
+                    }
+                }
                 let mutable written: String = "";
                 let mutable flag_lines: String = "";
-                match star_attrs_of(bare_head) {
+                match star_attrs_of(star_head_renamed(bare_head, "max-bytes", "data-star-max-bytes")) {
                     Error(e) => {
                         return Result.Error(e + " (at " + star_at(source, fenced.offset) + ")");
                     }
@@ -850,7 +1040,21 @@ function star_emit_stmts(source: String, known: [StarKnown], marker: String, blo
                         // Refused HERE, naming the variable, rather than left to the compiler —
                         // which would say `unknown variable: row` inside a `dispatch` the author
                         // never wrote, about a binding they did write, in a file they did not.
-                        if len(loop_var) > 0 && star_mentions(star_event_expression(part), loop_var) {
+                        // **A loop variable CALLED `key` or `value` is the one case where the text
+                        // cannot be read either way.** In the view it is the row; in the handler,
+                        // `key` is the row's key as text and `value` the event's — star's names, as
+                        // STAR-E019 says for props. The general message below would tell this author
+                        // to "use `key`", which is the word they already wrote. So it says the true
+                        // thing: rename the loop variable.
+                        if (loop_var == "key" || loop_var == "value")
+                            && star_names_variable(star_event_expression(part), loop_var) {
+                            return Result.Error("STAR-E007 at " + star_at(source, fenced.offset)
+                                + ": this `for` binds `" + loop_var + "`, and inside a handler `"
+                                + loop_var + "` is star's — the row's key as text for `key`, the"
+                                + " event's value for `value` — so this handler cannot mean the row"
+                                + " the loop drew. Rename the loop variable: `:for: item in …`");
+                        }
+                        if len(loop_var) > 0 && star_names_variable(star_event_expression(part), loop_var) {
                             return Result.Error("STAR-E007 at " + star_at(source, fenced.offset)
                                 + ": this handler names `" + loop_var + "`, which does not exist"
                                 + " where handlers run — a handler is a function of (handler, key,"
@@ -952,7 +1156,7 @@ function star_emit_stmts(source: String, known: [StarKnown], marker: String, blo
                         }
                         out = out + indent + "let " + label + ": Int = push(" + target
                             + ", html_element(\"" + fenced.name + "\", " + attrs
-                            + ", [" + content + "]));\n";
+                            + ", [" + star_with_lead(fenced.name, content) + "]));\n";
                         i += 1;
                         continue;
                     }
@@ -1040,7 +1244,7 @@ function star_emit_stmts(source: String, known: [StarKnown], marker: String, blo
                     }
                     out = out + indent + "let " + label + ": Int = push(" + target
                         + ", html_element(\"" + fenced.name + "\", " + attrs
-                        + ", [" + phrasing + "]));\n";
+                        + ", [" + star_with_lead(fenced.name, phrasing) + "]));\n";
                     i += 1;
                     continue;
                 }
@@ -1223,12 +1427,14 @@ pure function star_event_hint(asked: String) -> String {
         return " Use `on:keydown` — `keypress` is deprecated and does not fire for every key.";
     }
     if asked == "mousemove" {
-        return " Use `on:pointermove`, which covers a mouse, a pen and a finger.";
+        return " Use `on:pointermove`, which covers a mouse, a pen and a finger — or `on:track` for a"
+            + " drag, which delivers the down, every move and the up with the pointer captured.";
     }
     return " Wired: click, dblclick, contextmenu; keydown, keyup; input, change, submit, reset,"
         + " focus, blur, focusin, focusout; the pointer and mouse events (down, up, move, enter,"
         + " leave, over, out); dragstart, dragover, dragleave, drop, dragend; touchstart, touchmove,"
-        + " touchend; wheel, scroll; and the animation and transition events.";
+        + " touchend; wheel, scroll; the animation and transition events; and star's own two,"
+        + " `track` (a whole drag) and `file` (a picked or dropped file, with its bytes).";
 }
 
 // A byte offset as `line:column`, which is what every other tool in this project prints and what an
@@ -1724,6 +1930,18 @@ class StarAttrs { inline: String, flags: String }
 pure function star_is_bare_flag(name: String) -> Bool {
     if len(name) > 5 && substring(name, 0, 5) == "data-" { return true; }
     if len(name) > 5 && substring(name, 0, 5) == "aria-" { return true; }
+    return star_is_boolean_attribute(name);
+}
+
+// **HTML's own booleans, and only those, turn `{{ … }}` into a decision.** `star_is_bare_flag` answers
+// a different question — may this name stand WITHOUT a value — and `data-` and `aria-` rightly say
+// yes there. It was also asked whether an interpolated value is a presence decision, and there the
+// answer is no: `aria-pressed={{ pressed_text(m) }}` compiled to `if pressed_text(m) { push(…, "") }`,
+// so the attribute could never carry `"true"` or `"false"` — the two values `aria-pressed` exists to
+// carry — and a String in the condition was a compiler error about generated code. Found by comet's
+// toolbar, the first component to state a pressed button. `aria-*` attributes are TEXT in ARIA:
+// `aria-hidden="false"` means false, unlike `hidden="false"`, which means hidden.
+pure function star_is_boolean_attribute(name: String) -> Bool {
     return star_in_set(name,
         " allowfullscreen async autofocus autoplay checked controls default defer disabled download"
         + " formnovalidate hidden inert ismap itemscope loop multiple muted nomodule novalidate open"
@@ -2308,7 +2526,7 @@ pure function star_attrs_of(head: String) -> Result<StarAttrs, String> allocates
             // leaves the inline list here and comes back as an `if` around a `push`, so when the
             // expression is false the attribute is not there at all — which is the only thing HTML
             // understands as false.
-            if !valueless && star_is_bare_flag(name) && star_is_interpolated(flagged) {
+            if !valueless && star_is_boolean_attribute(name) && star_is_interpolated(flagged) {
                 flags = flags + name + "\t" + star_trim(star_unwrapped(flagged)) + "\n";
                 continue;
             }
@@ -2390,7 +2608,9 @@ public function star_source_of(component: StarComponent, name: String) -> String
     // The command and subscription vocabulary, only when the component asks for it — a document that
     // uses neither carries neither.
     let wants_runtime: Bool = star_mentions(component.code, "StarCmd")
-        || star_mentions(component.code, "StarWatch");
+        || star_mentions(component.code, "StarWatch") || star_mentions(component.code, "StarFile")
+        || star_mentions(component.code, "star_file(") || star_mentions(component.code, "StarLocation")
+        || star_mentions(component.code, "star_location(") || star_mentions(component.code, "star_field(");
     if wants_runtime {
         out = out + star_runtime_types();
     }
@@ -2441,19 +2661,39 @@ pure function star_runtime_types() -> String {
         + "//\n"
         + "// The Int in each is a TAG THE AUTHOR CHOSE. Whatever comes back arrives at `arrived`\n"
         + "// carrying it, so nothing has to know the handler indices star assigns.\n"
+        + "//\n"
+        + "// Offsets into a field's text are BYTES of its UTF-8, the unit `len` and `substring` count —\n"
+        + "// the driver converts to and from the browser's UTF-16, so an accent does not move the caret.\n"
+        + "enum StarMethod \{ Get, Post, Put, Patch, Delete \}\n"
+        + "\n"
         + "enum StarCmd \{\n"
         + "    // Fetch a URL. The reply's body arrives as `value`.\n"
         + "    Fetch(Int, String),\n"
         + "    // Send a body to a URL. The reply's body arrives as `value`.\n"
         + "    Send(Int, String, String),\n"
+        + "    // Any method, with a JSON body or the empty String for none. The reply's body arrives.\n"
+        + "    Request(Int, StarMethod, String, String),\n"
+        + "    // A file `on:file` delivered, sent as its own raw bytes and content type, by its `id`.\n"
+        + "    // The reply's body arrives.\n"
+        + "    Upload(Int, StarMethod, String, Int),\n"
         + "    // Put the caret in an element. Nothing arrives.\n"
         + "    Focus(String),\n"
+        + "    // Focus a field and select from one byte offset to another; equal offsets place the\n"
+        + "    // caret. Nothing arrives.\n"
+        + "    Select(String, Int, Int),\n"
+        + "    // Ask where a field's selection is. Arrives as `start<TAB>end`, or the empty String when\n"
+        + "    // nothing matches the selector.\n"
+        + "    Caret(Int, String),\n"
+        + "    // Put text on the clipboard. Arrives as `copied`, or `refused` when the browser said no.\n"
+        + "    Copy(Int, String),\n"
         + "    // Remember something across reloads, and read it back. `Load` arrives with the\n"
         + "    // stored text, or the empty String when there is none.\n"
         + "    Store(String, String),\n"
         + "    Load(Int, String),\n"
         + "    // Change the address without reloading. Nothing arrives.\n"
         + "    Go(String),\n"
+        + "    // Change the part of the address after `#`. A `Location` watch hears it.\n"
+        + "    Hash(String),\n"
         + "    // Stop whatever was started under this tag. Nothing arrives.\n"
         + "    Cancel(Int),\n"
         + "\}\n"
@@ -2464,24 +2704,108 @@ pure function star_runtime_types() -> String {
         + "enum StarWatch \{\n"
         + "    // Every so many milliseconds.\n"
         + "    Every(Int, Int),\n"
-        + "    // A key, anywhere on the page. `value` is the key's name.\n"
+        + "    // A key, anywhere on the page: `Escape`, `Mod+s`, `Shift+Tab`. `Mod` is Cmd on a Mac and\n"
+        + "    // Ctrl elsewhere. `value` is the key as written. The browser still does its own thing.\n"
         + "    Key(Int, String),\n"
+        + "    // A key CLAIMED inside whatever matches a selector (the empty String for anywhere): the\n"
+        + "    // browser's default for it is prevented, so Tab indents instead of leaving the field.\n"
+        + "    // `value` is the key as written, then `<TAB>start<TAB>end` of the field's selection.\n"
+        + "    Claim(Int, String, String),\n"
         + "    // A websocket. Each message arrives as `value`.\n"
         + "    Socket(Int, String),\n"
+        + "    // Where the page is: once when started, then whenever it changes. Read it with\n"
+        + "    // `star_location(value)`.\n"
+        + "    Location(Int),\n"
+        + "    // `visible` or `hidden`: once when started, then whenever the tab is shown or hidden.\n"
+        + "    Visibility(Int),\n"
+        + "\}\n"
+        + "\n"
+        + "// Field `n` (from 0) of a tab-separated value, or the empty String. Every multi-part value\n"
+        + "// the driver delivers is tab-separated, so this is the one reader for all of them.\n"
+        + "pure function star_field(text: String, n: Int) -> String \{\n"
+        + "    let mutable at: Int = 0;\n"
+        + "    let mutable from: Int = 0;\n"
+        + "    let mutable i: Int = 0;\n"
+        + "    while i <= len(text) \{\n"
+        + "        if i == len(text) || byte_at(text, i) == 9 \{\n"
+        + "            if at == n \{ return substring(text, from, i - from); \}\n"
+        + "            at += 1;\n"
+        + "            from = i + 1;\n"
+        + "        \}\n"
+        + "        i += 1;\n"
+        + "    \}\n"
+        + "    return \"\";\n"
+        + "\}\n"
+        + "\n"
+        + "// A count the driver wrote, or -1 when the text is not one.\n"
+        + "pure function star_count(text: String) -> Int \{\n"
+        + "    if len(text) == 0 \{ return 0 - 1; \}\n"
+        + "    let mutable out: Int = 0;\n"
+        + "    let mutable i: Int = 0;\n"
+        + "    while i < len(text) \{\n"
+        + "        let b: Int = byte_at(text, i);\n"
+        + "        if b < 48 || b > 57 || i > 15 \{ return 0 - 1; \}\n"
+        + "        out = out * 10 + (b - 48);\n"
+        + "        i += 1;\n"
+        + "    \}\n"
+        + "    return out;\n"
+        + "\}\n"
+        + "\n"
+        + "// A file `on:file` read. `id` is what `StarCmd.Upload` sends; it is 0, and `bytes` is empty,\n"
+        + "// when the file was larger than the element's `max-bytes` and so was REFUSED rather than\n"
+        + "// read. `bytes` is base64. Keep the `id` in your model rather than the bytes: the model\n"
+        + "// crosses the boundary on every event, and a picture in it crosses with it.\n"
+        + "class StarFile \{ id: Int, name: String, mime: String, size: Int, refused: Bool, bytes: String \}\n"
+        + "\n"
+        + "pure function star_file(value: String) -> StarFile \{\n"
+        + "    let id: Int = star_count(star_field(value, 0));\n"
+        + "    return StarFile \{ id: id, name: star_field(value, 1), mime: star_field(value, 2),\n"
+        + "        size: star_count(star_field(value, 3)), refused: star_field(value, 4) != \"read\",\n"
+        + "        bytes: star_field(value, 5) \};\n"
+        + "\}\n"
+        + "\n"
+        + "// Where the page is, as a `Location` watch delivers it. `hash` keeps its `#` and `query` its\n"
+        + "// `?`, as the browser spells them, so the empty String means there is none.\n"
+        + "class StarLocation \{ href: String, origin: String, path: String, query: String, hash: String \}\n"
+        + "\n"
+        + "pure function star_location(value: String) -> StarLocation \{\n"
+        + "    return StarLocation \{ href: star_field(value, 0), origin: star_field(value, 1),\n"
+        + "        path: star_field(value, 2), query: star_field(value, 3), hash: star_field(value, 4) \};\n"
         + "\}\n";
 }
 
 // A command as one line of text for the driver. Emitted as Burxt so the ENCODING lives with the
 // types it encodes, rather than in a JavaScript file that could disagree with them.
+//
+// **Fields are tab-separated and the LAST one may hold tabs.** The driver splits on tabs and rejoins
+// whatever is past the fixed fields, so a body, a stored text or copied code keeps its tabs — a
+// `Copy` of indented code was the case that needed it, and `Send` and `Store` had silently cut their
+// text at its first tab for as long as they existed.
 pure function star_runtime_encoders() -> String {
-    return "pure function star_cmd_text(c: StarCmd) -> String \{\n"
+    return "pure function star_method_text(m: StarMethod) -> String \{\n"
+        + "    match m \{\n"
+        + "        Get => \{ return \"GET\"; \}\n"
+        + "        Post => \{ return \"POST\"; \}\n"
+        + "        Put => \{ return \"PUT\"; \}\n"
+        + "        Patch => \{ return \"PATCH\"; \}\n"
+        + "        Delete => \{ return \"DELETE\"; \}\n"
+        + "    \}\n"
+        + "\}\n"
+        + "\n"
+        + "pure function star_cmd_text(c: StarCmd) -> String \{\n"
         + "    match c \{\n"
         + "        Fetch(tag, url) => \{ return \"fetch\\t\" + to_string(tag) + \"\\t\" + url; \}\n"
         + "        Send(tag, url, body) => \{ return \"send\\t\" + to_string(tag) + \"\\t\" + url + \"\\t\" + body; \}\n"
+        + "        Request(tag, method, url, body) => \{ return \"request\\t\" + to_string(tag) + \"\\t\" + star_method_text(method) + \"\\t\" + url + \"\\t\" + body; \}\n"
+        + "        Upload(tag, method, url, file) => \{ return \"upload\\t\" + to_string(tag) + \"\\t\" + star_method_text(method) + \"\\t\" + url + \"\\t\" + to_string(file); \}\n"
         + "        Focus(selector) => \{ return \"focus\\t0\\t\" + selector; \}\n"
+        + "        Select(selector, from, to) => \{ return \"select\\t0\\t\" + selector + \"\\t\" + to_string(from) + \"\\t\" + to_string(to); \}\n"
+        + "        Caret(tag, selector) => \{ return \"caret\\t\" + to_string(tag) + \"\\t\" + selector; \}\n"
+        + "        Copy(tag, text) => \{ return \"copy\\t\" + to_string(tag) + \"\\t\" + text; \}\n"
         + "        Store(name, text) => \{ return \"store\\t0\\t\" + name + \"\\t\" + text; \}\n"
         + "        Load(tag, name) => \{ return \"load\\t\" + to_string(tag) + \"\\t\" + name; \}\n"
         + "        Go(path) => \{ return \"go\\t0\\t\" + path; \}\n"
+        + "        Hash(hash) => \{ return \"hash\\t0\\t\" + hash; \}\n"
         + "        Cancel(tag) => \{ return \"cancel\\t\" + to_string(tag); \}\n"
         + "    \}\n"
         + "\}\n"
@@ -2490,9 +2814,127 @@ pure function star_runtime_encoders() -> String {
         + "    match w \{\n"
         + "        Every(tag, ms) => \{ return \"every\\t\" + to_string(tag) + \"\\t\" + to_string(ms); \}\n"
         + "        Key(tag, name) => \{ return \"key\\t\" + to_string(tag) + \"\\t\" + name; \}\n"
+        + "        Claim(tag, selector, name) => \{ return \"claim\\t\" + to_string(tag) + \"\\t\" + selector + \"\\t\" + name; \}\n"
         + "        Socket(tag, url) => \{ return \"socket\\t\" + to_string(tag) + \"\\t\" + url; \}\n"
+        + "        Location(tag) => \{ return \"location\\t\" + to_string(tag); \}\n"
+        + "        Visibility(tag) => \{ return \"visibility\\t\" + to_string(tag); \}\n"
         + "    \}\n"
         + "\}\n";
+}
+
+// ---- key specs: `Mod+s`, `Shift+Tab`, `Escape` -------------------------------------------------
+//
+// One grammar, matched by the driver and checked here: modifiers joined by `+`, then one key.
+//
+//     modifiers   Mod Ctrl Alt Shift Meta        `Mod` is Cmd on a Mac and Ctrl everywhere else
+//     a key       one printable character        `s`, `/`, `]` — a letter matches either case
+//                 or a name                      Enter Tab Escape Backspace Delete Space Plus
+//                                                ArrowUp ArrowDown ArrowLeft ArrowRight Home End
+//                                                PageUp PageDown Insert F1 … F12
+//
+// A modifier the spec does not name must be UP, so `Tab` is not `Shift+Tab` and `s` is not `Mod+s` —
+// except Shift under a printable character, which is how `?` and `S` are typed in the first place.
+pure function star_key_name_is_known(key: String) -> Bool {
+    if len(key) == 1 {
+        let b: Int = byte_at(key, 0);
+        return b >= 33 && b <= 126 && b != 43;
+    }
+    return star_in_set(key,
+        " Enter Tab Escape Backspace Delete Space Plus ArrowUp ArrowDown ArrowLeft ArrowRight Home End"
+        + " PageUp PageDown Insert F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 ");
+}
+
+// The empty String when `spec` is one the driver can match, otherwise what is wrong with it.
+pure function star_key_spec_trouble(spec: String) -> String {
+    if len(spec) == 0 { return "it is empty"; }
+    let mutable from: Int = 0;
+    let mutable i: Int = 0;
+    while i <= len(spec) {
+        if i == len(spec) || byte_at(spec, i) == 43 {
+            let part: String = substring(spec, from, i - from);
+            if len(part) == 0 {
+                return "it has an empty part — write `Plus` for the `+` key";
+            }
+            if i == len(spec) {
+                if !star_key_name_is_known(part) {
+                    if star_in_set(part, " Mod Ctrl Alt Shift Meta ") {
+                        return "it names only modifiers — say which key, as in `" + spec + "+s`";
+                    }
+                    return "`" + part + "` is not a key name it knows";
+                }
+            } else {
+                if !star_in_set(part, " Mod Ctrl Alt Shift Meta ") {
+                    return "`" + part + "` is not a modifier — the modifiers are Mod, Ctrl, Alt,"
+                        + " Shift and Meta, and `Mod` is Cmd on a Mac and Ctrl elsewhere";
+                }
+            }
+            from = i + 1;
+        }
+        i += 1;
+    }
+    return "";
+}
+
+// Every literal spec handed to `StarWatch.Key` or `StarWatch.Claim` in a `===bx` section, checked.
+pure function star_key_spec_problem(code: String) -> String {
+    let mutable i: Int = 0;
+    while i < len(code) {
+        let mutable skip: Int = 0 - 1;
+        if i + 14 <= len(code) && substring(code, i, 14) == "StarWatch.Key(" {
+            skip = 1;
+            i += 14;
+        } else {
+            if i + 16 <= len(code) && substring(code, i, 16) == "StarWatch.Claim(" {
+                skip = 2;
+                i += 16;
+            }
+        }
+        if skip < 0 {
+            i += 1;
+            continue;
+        }
+        // Past `skip` commas at depth zero, stepping over strings and parentheses.
+        let mutable round: Int = 0;
+        while i < len(code) && skip > 0 {
+            let b: Int = byte_at(code, i);
+            if b == 34 {
+                i += 1;
+                while i < len(code) && byte_at(code, i) != 34 {
+                    if byte_at(code, i) == 92 { i += 1; }
+                    i += 1;
+                }
+            }
+            if b == 40 { round += 1; }
+            if b == 41 { round -= 1; if round < 0 { skip = 0 - 1; } }
+            if b == 44 && round == 0 { skip -= 1; }
+            i += 1;
+        }
+        if skip == 0 {
+            while i < len(code) && byte_at(code, i) == 32 { i += 1; }
+            if i < len(code) && byte_at(code, i) == 34 {
+                let from: Int = i + 1;
+                let mutable j: Int = from;
+                let mutable plain: Bool = true;
+                while j < len(code) && byte_at(code, j) != 34 {
+                    if byte_at(code, j) == 92 || byte_at(code, j) == 123 { plain = false; }
+                    j += 1;
+                }
+                if plain && j < len(code) {
+                    let spec: String = substring(code, from, j - from);
+                    let trouble: String = star_key_spec_trouble(spec);
+                    if len(trouble) > 0 {
+                        return "STAR-E029: the key spec \"" + spec + "\" would never match, because "
+                            + trouble + ". A spec is modifiers joined by `+`, then one key: `Escape`,"
+                            + " `Mod+s`, `Mod+Enter`, `Shift+Tab`. A key is one printable character"
+                            + " or a name — Enter, Tab, Escape, Backspace, Delete, Space, Plus, the"
+                            + " four Arrow keys, Home, End, PageUp, PageDown, Insert, F1 to F12";
+                    }
+                }
+                i = j;
+            }
+        }
+    }
+    return "";
 }
 
 // ---- the two modes, and the `===bx` section is what chooses between them ----------------------
@@ -2544,6 +2986,14 @@ public function star_generate(source: String, name: String, known: [StarKnown]) 
     let mutable style: String = star_section(source, "style.global");
     if len(marker) > 0 {
         style = style + star_scoped_css(local, marker);
+    }
+    // **A key spec is checked here, because a wrong one is a shortcut that silently never fires.**
+    // `StarWatch.Key(1, "Cmd+s")` would compile — the spec is a String — and wait for a key called
+    // `Cmd+s` for ever. Only literals can be read here; a spec built at run time is the driver's to
+    // match, and it matches nothing it does not understand.
+    let key_problem: String = star_key_spec_problem(code);
+    if len(key_problem) > 0 {
+        return Result.Error(key_problem);
     }
     let component_mode: Bool = !star_is_blank(code);
     if component_mode && !star_mentions(code, "function update(") {

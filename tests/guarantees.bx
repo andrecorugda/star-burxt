@@ -49,6 +49,31 @@ use "std/files.bx";
 use "std/string.bx";
 use "std/os.bx";
 
+// ---- what a component can reach in the page: the fixtures are `examples/Editor.sbmx`, varied ----
+const PICK_LIMITED: String = ":input: class=pick type=file accept=image/* max-bytes=65536 on:file";
+const PICK_UNLIMITED: String = ":input: class=pick type=file accept=image/* on:file";
+const PICK_NOT_FILE: String = ":input: class=pick type=text max-bytes=65536 on:file";
+const PICK_WORDS: String = ":input: class=pick type=file accept=image/* max-bytes=64KB on:file";
+const COPY_BUTTON: String = ":button: class=\"bx-btn bx-btn-primary copy\" child=Copy on:click";
+const COPY_LIMITED: String = ":button: class=\"bx-btn bx-btn-primary copy\" max-bytes=10 child=Copy on:click";
+const FIELD_INPUT: String = "spellcheck=false child=\{model.text\} on:input=Msg.Edited(value)";
+const FIELD_FILE: String = "spellcheck=false max-bytes=10 child=\{model.text\} on:file=Msg.Picked(value)";
+const SPEC_SAVE: String = "\"Mod+s\"";
+const SPEC_CMD: String = "\"Cmd+s\"";
+const SPEC_OUTDENT: String = "\"Shift+Tab\"";
+const SPEC_EMPTY_KEY: String = "\"Shift+\"";
+const ROW_BY_KEY: String = "on:click=Msg.Problem(key)";
+const ROW_BY_VARIABLE: String = "on:click=Msg.Problem(to_string(e.line))";
+const ROW_BY_LITERAL: String = "on:click=Msg.Problem(\"e\")";
+const LOOP_OVER_E: String = ":for: e in problems(model.text) key to_string(e.line)";
+const LOOP_OVER_KEY: String = ":for: key in problems(model.text) key to_string(key.line)";
+const ROW_CHILD_E: String = "child=\{e.says\}";
+const ROW_CHILD_KEY: String = "child=\{key.says\}";
+const SAYS_ARIA_VALUE: String = "html_attr(\"aria-pressed\", (pressed(model.wrap)))";
+const SAYS_TEXTAREA_LEAD: String = "[html_text(\"\\n\"), html_text(model.text)]";
+const SAYS_LIMIT_ATTR: String = "html_attr(\"data-star-max-bytes\", \"65536\")";
+const SAYS_UPLOAD: String = "Upload(Int, StarMethod, String, Int)";
+
 pure function contains(haystack: String, needle: String) -> Bool {
     return string_find(haystack, needle) >= 0;
 }
@@ -353,6 +378,9 @@ pure function wired_events() -> [String] allocates {
     let q: Int = push(out, "transitionend");
     let r: Int = push(out, "submit");
     let s: Int = push(out, "reset");
+    // star's own: a whole drag. `file` is not here because it needs a `max-bytes=`, and STAR-E028
+    // refuses it without one — that is asserted with the reach cases.
+    let t: Int = push(out, "track");
     return out;
 }
 
@@ -1217,6 +1245,78 @@ function run_all(dir: String, mutable tally: Tally) -> Int touches files, comman
         contains(two_events_said, "STAR-E022")
             && !contains(after_marker(two_events_said, "STAR-E022", 200), "attribute"),
         two_events_said);
+    // ---- what a component can reach in the page ------------------------------------------------------
+    //
+    // **Nine things comet's playground could not do, each now a star feature, and the document that
+    // uses all nine is `examples/Editor.sbmx`.** The accepting case first, as everywhere on this page:
+    // every refusal below is that document with one thing changed, so a generator that refused the
+    // whole vocabulary would fail HERE rather than pass every refusal.
+    let editor: String = file_read("examples/Editor.sbmx");
+    // Generated AND compiled, and the generation's exit code read: `compiled` hands the compiler
+    // whatever the generator printed, and an empty file is "no errors" — so a refusal of this whole
+    // document passed the compile check here until the exit code was asked for too.
+    let reach: Capture = generated(dir, editor);
+    let editor_says: String = compiled(dir, editor);
+    broken += check(tally, "a component using every reach — copy, files, PUT and DELETE, caret, claimed keys, location, a drag, visibility — compiles",
+        reach.code == 0 && contains(editor_says, "no errors"), said(reach) + editor_says);
+    broken += check(tally, "the method is a CLOSED enum, so a component cannot ask for one the driver lacks",
+        contains(reach.output, SAYS_UPLOAD) && contains(reach.output, "enum StarMethod"), reach.output);
+    broken += check(tally, "`max-bytes=` reaches the page as the driver's attribute",
+        contains(reach.output, SAYS_LIMIT_ATTR), reach.output);
+    broken += check(tally, "a textarea gets a newline for the HTML parser to eat, so its own first blank line survives",
+        contains(reach.output, SAYS_TEXTAREA_LEAD), reach.output);
+    broken += check(tally, "`aria-pressed=\{\{ … \}\}` is a VALUE, not a decision about whether it exists",
+        contains(reach.output, SAYS_ARIA_VALUE), reach.output);
+
+    let unlimited: Capture = generated(dir, string_replace(editor, PICK_LIMITED, PICK_UNLIMITED));
+    broken += check(tally, "`on:file` with no `max-bytes=` is refused, and told how to write one",
+        contains(said(unlimited), "STAR-E028") && contains(said(unlimited), "max-bytes=2097152"),
+        said(unlimited));
+    let worded: Capture = generated(dir, string_replace(editor, PICK_LIMITED, PICK_WORDS));
+    broken += check(tally, "`max-bytes=64KB` is refused: the driver reads a number, not a unit",
+        contains(said(worded), "STAR-E028") && contains(said(worded), "whole number"), said(worded));
+    let stray_limit: Capture = generated(dir, string_replace(editor, COPY_BUTTON, COPY_LIMITED));
+    broken += check(tally, "`max-bytes=` on an element with no `on:file` is refused — a limit that limits nothing",
+        contains(said(stray_limit), "STAR-E028") && contains(said(stray_limit), "no `on:file`"),
+        said(stray_limit));
+    let not_file: Capture = generated(dir, string_replace(editor, PICK_LIMITED, PICK_NOT_FILE));
+    broken += check(tally, "`on:file` on an `input` that is not `type=file` is refused",
+        contains(said(not_file), "STAR-E027") && contains(said(not_file), "type=file"), said(not_file));
+    let field_file: Capture = generated(dir, string_replace(editor, FIELD_INPUT, FIELD_FILE));
+    broken += check(tally, "`on:file` on a textarea is refused, naming what it can go on",
+        contains(said(field_file), "STAR-E027") && contains(said(field_file), "textarea"),
+        said(field_file));
+
+    let cmd: Capture = generated(dir, string_replace(editor, SPEC_SAVE, SPEC_CMD));
+    broken += check(tally, "a key spec saying `Cmd` is refused: `Mod` is the portable one",
+        contains(said(cmd), "STAR-E029") && contains(said(cmd), "Cmd") && contains(said(cmd), "Mod"),
+        said(cmd));
+    let keyless: Capture = generated(dir, string_replace(editor, SPEC_OUTDENT, SPEC_EMPTY_KEY));
+    broken += check(tally, "a key spec with no key after its `+` is refused",
+        contains(said(keyless), "STAR-E029"), said(keyless));
+
+    // **STAR-E007 asked "does the handler's TEXT contain the loop variable?"** — so `:for: e in …`
+    // refused `Msg.Problem(key)`, because `e` is inside `Problem` and inside `key`. Every one-letter
+    // loop variable among k, e and y was refused beside every handler that used `key`, which is the
+    // handler star tells you to write. comet hit it in its examples list.
+    // The accepting half is the document itself; the refusal still has to fire on a real use.
+    let by_variable: Capture = generated(dir, string_replace(editor, ROW_BY_KEY, ROW_BY_VARIABLE));
+    broken += check(tally, "a handler that really NAMES the loop variable is still refused",
+        contains(said(by_variable), "STAR-E007") && contains(said(by_variable), "`e`"),
+        said(by_variable));
+    let literal_doc: String = string_replace(editor, ROW_BY_KEY, ROW_BY_LITERAL);
+    let by_literal_run: Capture = generated(dir, literal_doc);
+    let by_literal: String = compiled(dir, literal_doc);
+    broken += check(tally, "the loop variable's name inside a string literal is not a use of it",
+        by_literal_run.code == 0 && contains(by_literal, "no errors"), said(by_literal_run) + by_literal);
+    // A loop variable CALLED `key` is refused, and the message must not tell the author to "use
+    // `key`" — the word they already wrote, which is what the general message would have said.
+    let keyed_loop: Capture = generated(dir, string_replace(string_replace(editor, LOOP_OVER_E, LOOP_OVER_KEY),
+        ROW_CHILD_E, ROW_CHILD_KEY));
+    broken += check(tally, "a loop variable named `key` is refused with advice to RENAME it, not to use `key`",
+        contains(said(keyed_loop), "STAR-E007") && contains(said(keyed_loop), "Rename the loop variable")
+            && !contains(said(keyed_loop), "Use `key`"), said(keyed_loop));
+
     let order: Capture = generated(dir, DOC_ORDERING_ADVICE);
     let ordered: String = said(order);
     broken += check(tally, "an attribute after `on:` still gets the ordering advice, which does work",

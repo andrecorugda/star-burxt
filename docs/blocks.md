@@ -151,6 +151,32 @@ After `=` goes **an expression for the next value** — or a message, in a compo
 section — and it runs to the end of the line, so write the event last if the block has anything
 else on it.
 
+### Two events that are star's own — `on:track` and `on:file`
+
+```sbmx
+:div: class=splitter role=separator child={} on:track=Msg.Drag(value) :!div:
+
+:input: type=file accept=image/* max-bytes=2097152 on:file=Msg.Picked(value) :!input:
+
+:div: class=drop max-bytes=2097152 on:file=Msg.Picked(value)
+Drop an image here.
+:!div:
+```
+
+**`on:track` is a whole drag.** An element takes one `on:`, so `pointerdown`, `pointermove` and
+`pointerup` on the same splitter cannot be written as three. `track` delivers `down,x,y` when the pointer
+goes down, `move,x,y` for every frame it moves, and `up,x,y` when it is let go — with the pointer
+**captured**, so the moves keep coming after it leaves a six-pixel splitter.
+
+**`on:file` is a file somebody picked or dropped**, read for you. On an `input type=file` it is the files
+picked; on anything else it is the files dropped on it. The handler runs once per file, and
+`star_file(value)` reads the value into a `StarFile` — `id`, `name`, `mime`, `size`, `refused` and
+`bytes` (base64).
+
+**`max-bytes=` is required**, because a file's bytes cross into your component and a limit nobody wrote
+is a page that tries to read a 2 GB video. A file over it still arrives, `refused` and with no bytes, so
+you can say why nothing happened. [How do I…?](how-do-i.html) has the whole round trip, upload included.
+
 ---
 
 ## `for` — a row per item
@@ -379,6 +405,11 @@ than a value: the expression is a `Bool`, and when it is false the attribute is 
 Before this, a form could not show its own state. Rendering a component with `agree: true` on the server
 produced an unticked box, the client hydrated to the same HTML, and the page disagreed with the model with
 nothing reported — which is the first thing anybody tries.
+
+**`aria-*` and `data-*` take a VALUE**, not a decision. `aria-pressed={{ pressed_text(model) }}` puts
+`aria-pressed="true"` or `"false"` on the button, which is what ARIA reads — `aria-hidden="false"` means
+false, unlike `hidden`. Until star 0.3.0 these were treated as booleans too, so an `aria-pressed` could
+never say `true` or `false`, which are the two things it exists to say.
 
 The names this applies to are HTML's own booleans: `checked`, `selected`, `disabled`, `readonly`,
 `required`, `multiple`, `hidden`, `open`, `autofocus`, `autoplay`, `controls`, `loop`, `muted`, `defer`,

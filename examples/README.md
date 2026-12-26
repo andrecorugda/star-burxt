@@ -30,6 +30,8 @@ document listed exists and checks clean, and every row says what it is for.
 | `Snake.sbmx` | a game: a tick, four global keys, a list that moves every frame | **a save button fired on `mouseover`** — 495 writes with nobody touching the mouse; and the tick never stopped when the game ended |
 | `Cart.sbmx` | money: `Decimal<2>`, a percent literal, and `money_split` placing the odd penny | `12.5` where `12.5%` was meant is **1250%** and typechecks — £1000.00 instead of £10.00 |
 | `Board.sbmx` | noughts and crosses: rules as a pure function, a winner derived rather than trusted | |
+| `Tally.sbmx` | a counter clicked by a **real** mouse — `tools/clicks.mjs` drives Chrome's input pipeline, never `element.click()` | **star v0.2.0 counted 0 → 11 → 17**: a real click is ten events and the driver ran the handler for every one; synthetic clicks send one, so every test read 1 |
+| `Editor.sbmx` | a code editor in miniature: copy, a file picked or dropped and `PUT`, a `DELETE`, the caret read and set, claimed `Tab` and `Mod+s`, where the page is, a dragged splitter, a hidden tab | **a textarea lost its first blank line on every keystroke**, `aria-pressed={{ … }}` could not carry a value, and `:for: e in …` was refused beside `Msg.Problem(key)` because `e` is inside `key` |
 
 ## Running one
 

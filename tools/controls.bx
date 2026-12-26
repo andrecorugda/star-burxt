@@ -55,6 +55,13 @@ let listing: Capture = os_capture_status(
     "git ls-files -- 'tools/*.bx' 'tests/*.bx' 'tools/*.mjs' 'tests/*.py' 'tools/*.py'");
 let files: [String] = string_lines(listing.output);
 let suite: String = file_read("tools/check-all.sh");
+// **A control that needs a browser runs in CI, and that is the suite for it.** `tools/clicks.mjs` clicks
+// a counter with Chrome's own input pipeline and its control mounts the v0.2.0 driver; `check-all.sh`
+// deliberately leaves the wasm-and-browser group to CI and prints that gap. So the second question is
+// asked of the workflow too — but a control found ONLY there is counted apart, so the last line cannot
+// say "run by the suite" about something the local suite never runs.
+let ci: String = file_read(".github/workflows/star.yml");
+let mutable ci_only: Int = 0;
 
 let mutable failures: [String] = [];
 let mutable advertised: Int = 0;
@@ -84,9 +91,14 @@ while i < len(files) {
                 let stem: String = substring(path, slash + 1, dot - slash - 1);
                 invocation = "star-" + stem;
             }
-            if !mentions(suite, invocation + " --prove-it") {
-                let x: Int = push(failures, path + " advertises `--prove-it` and tools/check-all.sh"
-                    + " never runs `" + invocation + " --prove-it`, so the control is documented and"
+            let local: Bool = mentions(suite, invocation + " --prove-it");
+            if !local && mentions(ci, invocation + " --prove-it") {
+                ci_only += 1;
+            }
+            if !local && !mentions(ci, invocation + " --prove-it") {
+                let x: Int = push(failures, path + " advertises `--prove-it` and neither"
+                    + " tools/check-all.sh nor .github/workflows/star.yml runs `" + invocation
+                    + " --prove-it`, so the control is documented and"
                     + " unexercised. A live control nobody invokes fails exactly as silently as a dead"
                     + " one");
             }
@@ -126,4 +138,4 @@ if len(failures) > 0 {
     exit(1);
 }
 print(to_string(advertised) + " advertised negative control(s), each reading its flag and each run by"
-    + " the suite");
+    + " the suite (" + to_string(ci_only) + " of them by CI only, because they need a browser)");

@@ -471,6 +471,31 @@ jobs:
           ./star-build examples/Echo.sbmx echo /tmp/build
           node tools/values.mjs /tmp/build/echo.wasm
 
+      # **What a component can reach in the page, asserted at the browser call that reaches it.** comet's
+      # playground was built as one star component and hit nine things star could not do — the
+      # clipboard, a file's bytes, a PUT and a DELETE, the caret, Cmd+S, where the page is, a drag, a
+      # hidden tab, and a textarea that lost its first blank line. A test that read the model back would
+      # pass with the driver doing nothing, because the module decides the state either way; so the
+      # fakes record what reached `writeText`, `fetch`, `setSelectionRange`, `preventDefault` and
+      # `setPointerCapture`, and that is what is asserted.
+      - name: What a component can reach in the page
+        run: |
+          set -eux
+          ./star-build examples/Editor.sbmx editor /tmp/build
+          node tools/reaches.mjs /tmp/build/editor.wasm
+
+      # **A counter clicked by a REAL mouse, because synthetic clicks are what hid a counter going
+      # 0 → 11 → 17.** star v0.2.0's driver ran a handler for every event reaching its element, and a real
+      # click is ten events; `element.click()` sends one, so every test read 1. This drives Chrome's own
+      # input pipeline over its DevTools pipe (no dependency), and its control mounts the SAME wasm with
+      # the v0.2.0 driver read from git — which must miscount, or the test cannot see the bug.
+      - name: A real mouse counts 1, then 2
+        run: |
+          set -eux
+          ./star-build examples/Tally.sbmx tally /tmp/build
+          node tools/clicks.mjs /tmp/build/tally.wasm
+          node tools/clicks.mjs --prove-it /tmp/build/tally.wasm
+
       # **What a SERVER receives, at a real HTTP server rather than a stub.** `drive-feed.mjs` fakes
       # the browser with `globalThis.fetch = (url) => …` — one parameter, so the options object
       # carrying method, body and headers goes on the floor. Commands have been tested since they

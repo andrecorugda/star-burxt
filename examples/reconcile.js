@@ -167,6 +167,15 @@ export function patchNode(oldNode, newNode) {
   // state and the field already agree, so nothing is written. That is the same reason the `input` case
   // above compares first, and the text is patched into the child node either way — this is about the
   // DOM's live value, which stops following its children the moment somebody types.
+  //
+  // **`textContent` here is exact only because star puts a newline in front of it.** The HTML parser
+  // drops ONE line feed straight after `<textarea>`, so by the time this function sees the parsed
+  // template a field whose text began with a blank line has already lost it — and this branch then
+  // wrote the shortened text over what the person typed, deleting their first blank line on every
+  // keystroke. Nothing here can repair that: the template no longer says whether there was one. So
+  // the generator emits a newline for the parser to eat (`star_with_lead` in star.bx), and the value
+  // arriving here is the field's text, byte for byte. Measured in Chrome with a field starting
+  // `\n\nfn main`: both blank lines survive a paint and a keystroke.
   if (oldNode.tagName === 'TEXTAREA') {
     const wanted = newNode.textContent;
     if (oldNode.value !== wanted) oldNode.value = wanted;

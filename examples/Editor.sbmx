@@ -1,0 +1,326 @@
+===bx
+// A code editor in miniature: everything a real one asks of the page, and nothing written in JavaScript.
+//
+// **Every line of this is a request comet made first.** comet's playground was built as one star
+// component and hit nine things star could not do — the clipboard, a file's bytes, a PUT, the caret,
+// Cmd+S, where the page is served from, a drag, a hidden tab, and a textarea that lost its first
+// blank line. Each became a fallback rather than JavaScript. This document is all nine, small enough
+// to read, so a driver change that breaks one of them breaks a fixture rather than a playground.
+//
+// The tags are this component's own numbers for "what came back", as everywhere in star.
+use "std/string.bx";
+use "std/json.bx";
+
+class Model {
+    text: String,
+    note: String,
+    origin: String,
+    hash: String,
+    hidden: Bool,
+    width: Int,
+    dragging: Bool,
+    asset: String,
+    caret: Int,
+    wrap: Bool,
+    polls: Int,
+}
+
+enum Msg { Edited(String), Copy, Picked(String), Drag(String), Problem(String), Insert, Remove, Wrap }
+
+pure function t_copy() -> Int { return 1; }
+pure function t_upload() -> Int { return 2; }
+pure function t_remove() -> Int { return 3; }
+pure function t_insert_at() -> Int { return 4; }
+pure function t_indent() -> Int { return 5; }
+pure function t_outdent() -> Int { return 6; }
+pure function t_save() -> Int { return 7; }
+pure function t_run() -> Int { return 8; }
+pure function t_where() -> Int { return 9; }
+pure function t_shown() -> Int { return 10; }
+pure function t_poll() -> Int { return 11; }
+
+// The byte offset where line `n` (from 1) starts — what `StarCmd.Select` takes.
+pure function line_start(text: String, n: Int) -> Int {
+    let mutable line: Int = 1;
+    let mutable i: Int = 0;
+    while i < len(text) && line < n {
+        if byte_at(text, i) == 10 { line += 1; }
+        i += 1;
+    }
+    return i;
+}
+
+// The lines holding `TODO`, as the problem list. A stand-in for a compiler's diagnostics.
+class Issue { line: Int, says: String }
+
+pure function problems(text: String) -> [Issue] allocates {
+    let mutable out: [Issue] = [];
+    let lines: [String] = string_split(text, "\n");
+    let mutable i: Int = 0;
+    while i < len(lines) {
+        if string_contains(lines[i], "TODO") {
+            let a: Int = push(out, Issue { line: i + 1, says: string_trim(lines[i]) });
+        }
+        i += 1;
+    }
+    return out;
+}
+
+pure function spliced(text: String, at: Int, cut: Int, put: String) -> String allocates {
+    let from: Int = string_min(at, len(text));
+    let upto: Int = string_min(from + cut, len(text));
+    return substring(text, 0, from) + put + substring(text, upto, len(text) - upto);
+}
+
+pure function string_min(a: Int, b: Int) -> Int {
+    if a < b { return a; }
+    return b;
+}
+
+pure function update(msg: Msg, m: Model) -> Model {
+    let mutable n: Model = m;
+    match msg {
+        Edited(text) => { n.text = text; n.note = "edited"; }
+        Copy => { n.note = "copying"; }
+        Picked(value) => {
+            let f: StarFile = star_file(value);
+            if f.refused { n.note = f.name + " is larger than 64 KB"; }
+            else { n.asset = f.name; n.note = "uploading " + f.name; }
+        }
+        // `down,x,y`, then `move,x,y` for every frame the pointer moved, then `up,x,y`.
+        Drag(value) => {
+            let parts: [String] = string_split(value, ",");
+            if len(parts) == 3 {
+                n.dragging = parts[0] != "up";
+                let x: Int = string_to_int(parts[1], m.width);
+                if x >= 120 { n.width = x; }
+            }
+        }
+        Problem(key) => { n.note = "line " + key; }
+        Insert => { n.note = "inserting"; }
+        Remove => { n.note = "removing " + m.asset; }
+        Wrap => { n.wrap = !m.wrap; }
+    }
+    return n;
+}
+
+pure function commands(msg: Msg, m: Model) -> [StarCmd] allocates {
+    let mutable out: [StarCmd] = [];
+    match msg {
+        Edited(text) => { }
+        Copy => { let a: Int = push(out, StarCmd.Copy(t_copy(), m.text)); }
+        // The file goes up as ITSELF — raw bytes, its own content type — named by the id it arrived
+        // with, so the picture never has to be part of the model.
+        Picked(value) => {
+            let f: StarFile = star_file(value);
+            if !f.refused {
+                let b: Int = push(out, StarCmd.Upload(t_upload(), StarMethod.Put, "/assets/" + f.name, f.id));
+            }
+        }
+        Drag(value) => { }
+        Problem(key) => {
+            let at: Int = line_start(m.text, string_to_int(key, 1));
+            let c: Int = push(out, StarCmd.Select(".ed", at, at));
+        }
+        // Where to insert is wherever the caret was LEFT — the button took the focus, the field kept
+        // its selection — so it is asked for, and the answer arrives at `arrived`.
+        Insert => { let d: Int = push(out, StarCmd.Caret(t_insert_at(), ".ed")); }
+        Remove => {
+            let e: Int = push(out, StarCmd.Request(t_remove(), StarMethod.Delete, "/assets/" + m.asset, ""));
+        }
+        Wrap => { }
+    }
+    return out;
+}
+
+pure function watch(m: Model) -> [StarWatch] allocates {
+    let mutable out: [StarWatch] = [];
+    // Claimed inside the editor only, so Tab still moves focus everywhere else on the page.
+    let a: Int = push(out, StarWatch.Claim(t_indent(), ".ed", "Tab"));
+    let b: Int = push(out, StarWatch.Claim(t_outdent(), ".ed", "Shift+Tab"));
+    let c: Int = push(out, StarWatch.Claim(t_run(), ".ed", "Mod+Enter"));
+    // Claimed anywhere, so the browser's own Save dialog never opens over the page.
+    let d: Int = push(out, StarWatch.Claim(t_save(), "", "Mod+s"));
+    let e: Int = push(out, StarWatch.Location(t_where()));
+    let f: Int = push(out, StarWatch.Visibility(t_shown()));
+    // A poll that stops while nobody can see it.
+    if !m.hidden { let g: Int = push(out, StarWatch.Every(t_poll(), 5000)); }
+    return out;
+}
+
+pure function arrived(tag: Int, value: String, m: Model) -> Model {
+    let mutable n: Model = m;
+    if tag == t_copy() { n.note = value; }
+    if tag == t_upload() { n.note = "uploaded " + m.asset; }
+    if tag == t_remove() { n.note = "removed " + m.asset; n.asset = ""; }
+    // A claimed key arrives as the key, then the field's selection: `Tab<TAB>start<TAB>end`.
+    if tag == t_indent() {
+        let at: Int = string_to_int(star_field(value, 1), 0);
+        let upto: Int = string_to_int(star_field(value, 2), at);
+        n.text = spliced(m.text, at, upto - at, "    ");
+        n.caret = at + 4;
+        n.note = "indented";
+    }
+    if tag == t_outdent() {
+        let at: Int = start_of_line_at(m.text, string_to_int(star_field(value, 1), 0));
+        if string_starts_with(substring(m.text, at, len(m.text) - at), "    ") {
+            n.text = spliced(m.text, at, 4, "");
+        }
+        n.caret = at;
+        n.note = "outdented";
+    }
+    if tag == t_insert_at() {
+        let at: Int = string_to_int(star_field(value, 0), len(m.text));
+        n.text = spliced(m.text, at, 0, "[image]");
+        n.caret = at + 7;
+        n.note = "inserted";
+    }
+    if tag == t_save() { n.note = "saved"; }
+    if tag == t_run() { n.note = "ran"; }
+    if tag == t_where() {
+        let here: StarLocation = star_location(value);
+        n.origin = here.origin;
+        n.hash = here.hash;
+    }
+    if tag == t_shown() { n.hidden = value == "hidden"; }
+    if tag == t_poll() { n.polls = m.polls + 1; }
+    return n;
+}
+
+// The offset where the line holding byte `at` starts.
+pure function start_of_line_at(text: String, at: Int) -> Int {
+    let mutable i: Int = string_min(at, len(text));
+    while i > 0 && byte_at(text, i - 1) != 10 { i -= 1; }
+    return i;
+}
+
+// After an edit made at the caret, the caret goes where the edit ended.
+pure function after(tag: Int, m: Model) -> [StarCmd] allocates {
+    let mutable out: [StarCmd] = [];
+    if tag == t_indent() || tag == t_outdent() || tag == t_insert_at() {
+        let a: Int = push(out, StarCmd.Select(".ed", m.caret, m.caret));
+    }
+    if tag == t_save() { let b: Int = push(out, StarCmd.Store("star.editor", m.text)); }
+    return out;
+}
+
+pure function ed_class(wrap: Bool) -> String {
+    if wrap { return "bx-area ed wrap"; }
+    return "bx-area ed";
+}
+
+pure function split_class(dragging: Bool) -> String {
+    if dragging { return "split on"; }
+    return "split";
+}
+
+pure function pressed(on: Bool) -> String {
+    if on { return "true"; }
+    return "false";
+}
+
+pure function to_text(m: Model) -> String allocates {
+    let mutable f: [Field] = [];
+    let a: Int = push(f, json_field("text", json_text(m.text)));
+    let b: Int = push(f, json_field("note", json_text(m.note)));
+    let c: Int = push(f, json_field("origin", json_text(m.origin)));
+    let d: Int = push(f, json_field("hash", json_text(m.hash)));
+    let e: Int = push(f, json_field("hidden", json_truth(m.hidden)));
+    let g: Int = push(f, json_field("width", json_int(m.width)));
+    let h: Int = push(f, json_field("dragging", json_truth(m.dragging)));
+    let i: Int = push(f, json_field("asset", json_text(m.asset)));
+    let j: Int = push(f, json_field("caret", json_int(m.caret)));
+    let k: Int = push(f, json_field("wrap", json_truth(m.wrap)));
+    let l: Int = push(f, json_field("polls", json_int(m.polls)));
+    return json_render(json_object(f));
+}
+
+function text_at(v: Json, name: String, otherwise: String) -> String {
+    match json_at(v, name) {
+        None => { return otherwise; }
+        Some(x) => { match json_as_text(x) { None => { return otherwise; } Some(t) => { return t; } } }
+    }
+}
+
+function int_at(v: Json, name: String, otherwise: Int) -> Int {
+    match json_at(v, name) {
+        None => { return otherwise; }
+        Some(x) => { match json_as_int(x) { None => { return otherwise; } Some(n) => { return n; } } }
+    }
+}
+
+function bool_at(v: Json, name: String) -> Bool {
+    match json_at(v, name) {
+        None => { return false; }
+        Some(x) => { match json_as_truth(x) { None => { return false; } Some(b) => { return b; } } }
+    }
+}
+
+function from_text(text: String) -> Model {
+    let mutable m: Model = Model { text: "\n\nfn main() \{\n    // TODO say hello\n\}\n", note: "ready",
+        origin: "", hash: "", hidden: false, width: 320, dragging: false, asset: "", caret: 0,
+        wrap: false, polls: 0 };
+    match json_parse(text) {
+        Error(e) => { }
+        Ok(v) => {
+            m.text = text_at(v, "text", m.text);
+            m.note = text_at(v, "note", m.note);
+            m.origin = text_at(v, "origin", "");
+            m.hash = text_at(v, "hash", "");
+            m.hidden = bool_at(v, "hidden");
+            m.width = int_at(v, "width", 320);
+            m.dragging = bool_at(v, "dragging");
+            m.asset = text_at(v, "asset", "");
+            m.caret = int_at(v, "caret", 0);
+            m.wrap = bool_at(v, "wrap");
+            m.polls = int_at(v, "polls", 0);
+        }
+    }
+    return m;
+}
+===
+
+===style.local
+.desk { display: flex; gap: 0; min-height: 14rem; border: 1px solid #ccd; border-radius: 6px; }
+.pane { padding: .6rem; overflow: auto; }
+.split { width: 6px; cursor: col-resize; background: #dde; touch-action: none; }
+.split.on { background: #88a; }
+.ed { width: 100%; min-height: 10rem; font-family: ui-monospace, monospace; white-space: pre; }
+.ed.wrap { white-space: pre-wrap; }
+.drop { border: 2px dashed #aab; padding: .6rem; margin-top: .5rem; }
+.tools { display: flex; gap: .4rem; flex-wrap: wrap; margin-bottom: .5rem; }
+.problem { display: block; }
+===
+
+:props: model: Model
+:!props:
+
+:div: class="bx-card"
+:div: class=tools
+    :button: class="bx-btn bx-btn-primary copy" child=Copy on:click=Msg.Copy :!button:
+    :button: class="bx-btn insert" child="Insert image" on:click=Msg.Insert :!button:
+    :button: class="bx-btn wrap" aria-pressed={{ pressed(model.wrap) }} child=Wrap on:click=Msg.Wrap :!button:
+    :button: class="bx-btn bx-btn-quiet remove" child=Remove on:click=Msg.Remove :!button:
+    :input: class=pick type=file accept=image/* max-bytes=65536 on:file=Msg.Picked(value) :!input:
+:!div:
+
+:div: class=desk
+    :div: class=pane style="width: {{ to_string(model.width) }}px"
+        :textarea: class={{ ed_class(model.wrap) }} spellcheck=false child={model.text} on:input=Msg.Edited(value)
+        :!textarea:
+    :!div:
+    :div: class={{ split_class(model.dragging) }} role=separator child={} on:track=Msg.Drag(value) :!div:
+    :div: class=pane
+        :for: e in problems(model.text) key to_string(e.line)
+            :button: class="bx-btn bx-btn-quiet problem" child={e.says} on:click=Msg.Problem(key) :!button:
+        :!for:
+        :div: class=drop max-bytes=65536 on:file=Msg.Picked(value)
+        Drop an image here.
+        :!div:
+    :!div:
+:!div:
+
+:p: class="bx-muted status"
+{{ model.note }} · {{ model.origin }}{{ model.hash }} · polled {{ to_string(model.polls) }}
+:!p:
+:!div:

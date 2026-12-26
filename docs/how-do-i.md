@@ -281,7 +281,7 @@ section:
 name        my-app
 version     0.1.0
 
-dependency  star   https://github.com/andrecorugda/star-burxt  v0.2.0
+dependency  star   https://github.com/andrecorugda/star-burxt  v0.3.0
 dependency  bmx    https://github.com/andrecorugda/bmx         burxt-0.12.1
 dependency  mylib  https://github.com/someone/mylib            v1.0.0
 ```
@@ -374,8 +374,9 @@ what the next state is, `commands` says what to go and do about it, and the repl
 event. **A failed fetch is still an answer**, delivered with an empty body, so a page cannot get
 stuck in `loading` with nothing ever arriving.
 
-You can also `Send` a body, `Focus` an element, `Store` and `Load` across reloads, `Go` to a path,
-and `Cancel` anything in flight.
+You can also `Send` a body, `Request` with any method, `Upload` a file, `Focus` an element, `Select`
+text in a field or ask where its `Caret` is, `Copy` to the clipboard, `Store` and `Load` across reloads,
+`Go` to a path, change the `Hash`, and `Cancel` anything in flight. Each has an answer below.
 
 ## …run something on a timer, or watch for a key?
 
@@ -434,6 +435,247 @@ Two rules come out of it. **A tick carries no value**, so anything that parses `
 destroy what it had — give the poll its own tag and leave the items alone. And **`after` is the only way
 a subscription can ask for anything**, because `commands` is keyed on a `Msg` and nothing that arrives
 has one.
+
+## …copy something to the clipboard?
+
+```sbmx
+===bx
+class Model { code: String, note: String }
+enum Msg { Copy }
+
+pure function commands(msg: Msg, m: Model) -> [StarCmd] allocates {
+    let mutable out: [StarCmd] = [];
+    match msg {
+        Copy => { let a: Int = push(out, StarCmd.Copy(4, m.code)); }
+    }
+    return out;
+}
+
+pure function arrived(tag: Int, value: String, m: Model) -> Model {
+    if tag == 4 { return Model { code: m.code, note: value }; }
+    return m;
+}
+===
+```
+
+What arrives is `copied`, or `refused` when the browser said no — it asks permission on some pages, and
+a page served over plain `http` from anywhere but `localhost` has no clipboard at all. The text goes over
+exactly, tabs included.
+
+## …take a file somebody picks or drops?
+
+```sbmx
+===bx
+class Model { name: String, note: String }
+enum Msg { Picked(String) }
+
+pure function update(msg: Msg, m: Model) -> Model {
+    match msg {
+        Picked(value) => {
+            let f: StarFile = star_file(value);
+            if f.refused { return Model { name: m.name, note: f.name + " is over 2 MB" }; }
+            return Model { name: f.name, note: "read " + to_string(f.size) + " bytes" };
+        }
+    }
+}
+===
+
+:input: type=file accept=image/* max-bytes=2097152 on:file=Msg.Picked(value)
+:!input:
+
+:div: class=drop max-bytes=2097152 on:file=Msg.Picked(value)
+Drop an image here.
+:!div:
+```
+
+`on:file` on an `input type=file` reads what was picked; on anything else it reads what was dropped on
+it. Your handler runs **once per file**, and `star_file(value)` gives you its `id`, `name`, `mime`,
+`size`, whether it was `refused`, and its `bytes` as base64.
+
+**`max-bytes=` is the largest file you will take, and star will not build without it.** A file over it
+is not read: it still arrives, with `refused` true and no bytes, so you can tell the visitor rather than
+leave them wondering. And **keep the `id` in your model, not the bytes** — the model crosses into the
+page on every event, and a picture in it crosses with it.
+
+### …and upload it, or delete it, with a PUT or a DELETE
+
+```sbmx
+===bx
+class Model { name: String }
+enum Msg { Picked(String), Remove }
+
+pure function commands(msg: Msg, m: Model) -> [StarCmd] allocates {
+    let mutable out: [StarCmd] = [];
+    match msg {
+        Picked(value) => {
+            let f: StarFile = star_file(value);
+            if !f.refused {
+                let a: Int = push(out, StarCmd.Upload(5, StarMethod.Put, "/assets/" + f.name, f.id));
+            }
+        }
+        Remove => {
+            let b: Int = push(out, StarCmd.Request(6, StarMethod.Delete, "/assets/" + m.name, ""));
+        }
+    }
+    return out;
+}
+===
+```
+
+`Upload` sends the file **itself** — its raw bytes, under its own content type — by the `id` it arrived
+with, so the picture never has to travel back out of your component to be sent. `Request` is any method
+with a JSON body, or the empty String for none. The method is `StarMethod` — `Get`, `Post`, `Put`,
+`Patch`, `Delete` — an enum, so a method the driver does not send is a compile error rather than a
+request that goes out wrong. Both carry your page's CSRF token, exactly as `Send` does: a `DELETE` is a
+write even with no body.
+
+## …put the caret somewhere, or find out where it is?
+
+```sbmx
+===bx
+use "std/string.bx";
+
+class Model { text: String }
+enum Msg { Top, Stamp }
+
+pure function commands(msg: Msg, m: Model) -> [StarCmd] allocates {
+    let mutable out: [StarCmd] = [];
+    match msg {
+        Top => { let a: Int = push(out, StarCmd.Select(".ed", 0, 0)); }
+        Stamp => { let b: Int = push(out, StarCmd.Caret(8, ".ed")); }
+    }
+    return out;
+}
+
+pure function arrived(tag: Int, value: String, m: Model) -> Model {
+    if tag == 8 {
+        let at: Int = string_to_int(star_field(value, 0), len(m.text));
+        return Model { text: substring(m.text, 0, at) + "[now]" + substring(m.text, at, len(m.text) - at) };
+    }
+    return m;
+}
+===
+```
+
+`Select(selector, from, to)` focuses the field and selects that range — equal offsets place the caret.
+`Caret(tag, selector)` asks where the selection is, and it arrives as `start` and `end` separated by a
+tab, which `star_field` reads. Asking is the right shape for "insert at the cursor": the button that was
+clicked took the focus, and the field kept its selection.
+
+**Offsets are bytes**, the unit `len` and `substring` count, so you can use them on your text directly.
+The browser counts something else (UTF-16), and the driver converts both ways — so an accent earlier in
+the line does not move the caret one place late.
+
+## …make a keyboard shortcut?
+
+```sbmx
+===bx
+class Model { saved: Int }
+
+pure function watch(m: Model) -> [StarWatch] allocates {
+    let mutable out: [StarWatch] = [];
+    let a: Int = push(out, StarWatch.Claim(1, "", "Mod+s"));
+    let b: Int = push(out, StarWatch.Claim(2, ".ed", "Tab"));
+    let c: Int = push(out, StarWatch.Key(3, "Mod+Enter"));
+    return out;
+}
+===
+```
+
+A spec is **modifiers joined by `+`, then one key**: `Escape`, `Mod+s`, `Mod+Enter`, `Shift+Tab`.
+**`Mod` is Cmd on a Mac and Ctrl everywhere else**, which is the one thing your component cannot know.
+The modifiers are `Mod`, `Ctrl`, `Alt`, `Shift` and `Meta`; a key is one printable character or a name —
+`Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `Plus`, the four `Arrow` keys, `Home`, `End`,
+`PageUp`, `PageDown`, `Insert`, `F1` to `F12`. A misspelt spec is refused when you build, not left to
+never fire.
+
+A modifier you did not name must be up, so `Tab` is not `Shift+Tab` and `s` is not `Mod+s`.
+
+**`Key` listens; `Claim` takes the key away from the browser.** `Claim(tag, selector, spec)` prevents
+the browser's default — so `Mod+s` opens no Save dialog and `Tab` indents instead of leaving the field —
+but **only inside what the selector matches**, so Tab still moves between buttons everywhere else. The
+empty String means anywhere. A claimed key arrives as the spec, then a tab, then the field's selection as
+`start` and `end`, so a key that edits at the caret knows where the caret is.
+
+## …know where the page is?
+
+```sbmx
+===bx
+class Model { origin: String, hash: String }
+
+pure function watch(m: Model) -> [StarWatch] allocates {
+    let mutable out: [StarWatch] = [];
+    let a: Int = push(out, StarWatch.Location(9));
+    return out;
+}
+
+pure function arrived(tag: Int, value: String, m: Model) -> Model {
+    if tag == 9 {
+        let here: StarLocation = star_location(value);
+        return Model { origin: here.origin, hash: here.hash };
+    }
+    return m;
+}
+===
+```
+
+A `Location` watch answers **once when it starts** — so your component knows where it is on its first
+frame — and again whenever the address changes: the back button, a link to `#somewhere`, `StarCmd.Go`,
+or `StarCmd.Hash("#share=abc")`, which changes the part after `#` without a reload. `star_location`
+gives you `href`, `origin`, `path`, `query` and `hash`, spelt as the browser spells them.
+
+## …drag something, like a splitter?
+
+```sbmx
+===bx
+use "std/string.bx";
+
+class Model { width: Int }
+enum Msg { Drag(String) }
+
+pure function update(msg: Msg, m: Model) -> Model {
+    match msg {
+        Drag(value) => {
+            let parts: [String] = string_split(value, ",");
+            if len(parts) == 3 { return Model { width: string_to_int(parts[1], m.width) }; }
+            return m;
+        }
+    }
+}
+===
+
+:div: class=splitter role=separator child={} on:track=Msg.Drag(value) :!div:
+```
+
+`on:track` delivers `down,x,y`, then `move,x,y` for every frame the pointer moved, then `up,x,y`. The
+pointer is captured on `down`, so a fast drag that leaves the splitter keeps arriving. Moves are
+coalesced to one per animation frame — your whole view re-renders on each, and the screen cannot show
+more than that anyway. Give the element `touch-action: none` in its style, or a finger scrolls the page
+instead of dragging.
+
+## …stop polling while the tab is hidden?
+
+```sbmx
+===bx
+class Model { hidden: Bool }
+
+pure function watch(m: Model) -> [StarWatch] allocates {
+    let mutable out: [StarWatch] = [];
+    let a: Int = push(out, StarWatch.Visibility(10));
+    if !m.hidden { let b: Int = push(out, StarWatch.Every(11, 1500)); }
+    return out;
+}
+
+pure function arrived(tag: Int, value: String, m: Model) -> Model {
+    if tag == 10 { return Model { hidden: value == "hidden" }; }
+    return m;
+}
+===
+```
+
+`Visibility` answers `visible` or `hidden` once when it starts and again whenever the tab is shown or
+hidden. **The poll stops because the state says so** — a subscription is a function of the state, so
+leaving `Every` out of the list while hidden is the whole of stopping it.
 
 ## …render on the server?
 

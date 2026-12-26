@@ -1,0 +1,59 @@
+===bx
+// A counter, clicked by a real mouse.
+//
+// **star v0.2.0 counted 0 → 11 → 17 here.** Its driver found a handler from `data-star-h` alone, and it
+// listens for every event kind star accepts on one delegated listener — so a single click on `more` ran
+// `Msg.More` for the `pointerover`, `pointerenter`, `mouseover`, `pointermove`, `pointerdown`,
+// `mousedown`, `focus`, `pointerup`, `mouseup` and `click` that one click is made of. Fixed in `5b4270d`
+// (the event travels with the index as `data-star-on`), which shipped in 0.3.0.
+//
+// **Every test of it used a synthetic click**, which is ONE event — `element.click()` and
+// `dispatchEvent` send a `click` and nothing else, so the counter read 1 and the bug was invisible.
+// `tools/clicks.mjs` clicks with the browser's own input pipeline, which is the only way to send the
+// other nine.
+use "std/json.bx";
+
+class Model { count: Int }
+enum Msg { More, Reset }
+
+pure function update(msg: Msg, m: Model) -> Model {
+    match msg {
+        More => { return Model { count: m.count + 1 }; }
+        Reset => { return Model { count: 0 }; }
+    }
+}
+
+pure function to_text(m: Model) -> String allocates {
+    let mutable f: [Field] = [];
+    let a: Int = push(f, json_field("count", json_int(m.count)));
+    return json_render(json_object(f));
+}
+
+function from_text(text: String) -> Model {
+    match json_parse(text) {
+        Error(e) => { return Model { count: 0 }; }
+        Ok(v) => {
+            match json_at(v, "count") {
+                None => { return Model { count: 0 }; }
+                Some(x) => {
+                    match json_as_int(x) {
+                        None => { return Model { count: 0 }; }
+                        Some(n) => { return Model { count: n }; }
+                    }
+                }
+            }
+        }
+    }
+}
+===
+
+:props: model: Model
+:!props:
+
+:div: class=bx-card
+    :p: class="bx-title count" child={to_string(model.count)} :!p:
+    :div: class=bx-spread
+        :button: class="bx-btn bx-btn-primary more" child=more on:click=Msg.More :!button:
+        :button: class="bx-btn bx-btn-quiet reset" child=reset on:click=Msg.Reset :!button:
+    :!div:
+:!div:

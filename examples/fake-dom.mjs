@@ -8,12 +8,14 @@
 //
 // A stub is a claim about what the thing under test requires. Two claims that disagree means one of
 // them is wrong and neither says so.
-export function fakeRoot() {
+// `fields` answers `querySelector` — the elements a command names by selector (`Focus`, `Select`,
+// `Caret`). Absent, every selector finds nothing, which is what the older tests were written against.
+export function fakeRoot({ fields = {} } = {}) {
   const kinds = {};
   return {
     innerHTML: '',
     addEventListener(kind, fn) { (kinds[kind] ||= []).push(fn); },
-    querySelector: () => null,
+    querySelector: (sel) => fields[sel] ?? null,
     // How many event kinds the driver asked for — the number that must match star's wired list.
     get wired() { return Object.keys(kinds).length; },
     // An event on an element carrying `data-star-h`, and optionally a row key and a value.
@@ -31,19 +33,30 @@ export function fakeRoot() {
     // `clientY` was not even supplied. Proved by breaking the subject: swapping x for y and removing
     // the rounding broke NOTHING across five test programs. The comment above this used to say
     // "everything the driver reads off an event", and it was wrong when it was written.
+    //
+    // `files`, `drop`, `attrs`, `pointerId` and `button` are what `on:file` and `on:track` read: the
+    // picked files on the element, the dropped ones on the event, the element's `max-bytes`, and which
+    // pointer and button. `prevented` counts `preventDefault`, because "claimed" is a claim about it.
     fire(kind, handler, { key = null, value = '', on = kind,
                           at = null, checked = false, scroll = 0, deltaY = 0,
-                          animationName = '', propertyName = '', type = 'text' } = {}) {
+                          animationName = '', propertyName = '', type = 'text',
+                          files = null, drop = null, attrs = {}, pointerId = 1, button = 0 } = {}) {
       const el = {
-        type, value, checked, scrollTop: scroll,
+        type, value, checked, scrollTop: scroll, files,
+        captured: null,
+        setPointerCapture(id) { this.captured = id; },
         getAttribute: (n) => (n === 'data-star-h' ? String(handler)
                            : n === 'data-star-on' ? on
-                           : n === 'data-star-key' ? (key === null ? null : String(key)) : null),
+                           : n === 'data-star-key' ? (key === null ? null : String(key))
+                           : (attrs[n] ?? null)),
         closest: (sel) => (sel === '[data-star-key]' ? (key === null ? null : el) : el),
       };
+      const said = { prevented: 0, el };
       (kinds[kind] || []).forEach((fn) => fn({
         target: { closest: () => el },
-        preventDefault() {},
+        preventDefault() { said.prevented++; },
+        dataTransfer: drop ? { files: drop } : undefined,
+        pointerId, button,
         key: value,
         // A pointer event with no position is a real case — a keyboard-activated button — so `null`
         // still means "no coordinates". It is a CHOICE here rather than the only thing available.
@@ -51,6 +64,7 @@ export function fakeRoot() {
         clientY: at ? at[1] : undefined,
         deltaY, animationName, propertyName,
       }));
+      return said;
     },
   };
 }

@@ -29,8 +29,11 @@ const app = await mount({
 });
 const { is, done } = checker();
 
-// The driver must ask for every event star accepts, or a handler star generated never runs.
-is('the driver wires every event star can accept', root.wired, 39);
+// The driver must ask for every event star accepts, or a handler star generated never runs. 39 DOM
+// events star accepts by name, plus `pointercancel`, which star does not accept and `on:track` needs to
+// learn that a drag ended without a `pointerup`. star's own `track` and `file` add no listener of their
+// own: they are made of `pointer*`, `change`, `dragover` and `drop`, which are already here.
+is('the driver wires every DOM event star can accept, plus the one `on:track` needs', root.wired, 40);
 
 is('a subscription the state asks for is running', keys.length, 1);
 is('one it does not ask for is not', timers.filter(Boolean).length, 0);

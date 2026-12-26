@@ -30,7 +30,7 @@ For anything past a counter, a `===bx` section holds your own Burxt — a `Model
 One line in your project's `burxt.package`:
 
 ```
-dependency  star  https://github.com/andrecorugda/star-burxt  v0.2.0
+dependency  star  https://github.com/andrecorugda/star-burxt  v0.3.0
 dependency  bmx   https://github.com/andrecorugda/bmx         burxt-0.12.1
 ```
 

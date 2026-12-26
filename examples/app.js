@@ -289,6 +289,9 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
   // it, a dropped file would be opened, a context menu would appear over your own.
   const PREVENT = new Set(["submit", "reset", "drop", "dragover", "contextmenu"]);
 
+  // The DOM events `on:track` is made of.
+  const TRACKED = new Set(["pointerdown", "pointermove", "pointerup", "pointercancel"]);
+
   // **What a server needs in order to understand a request, and none of it is the component's
   // business.** A `send` used to go out as `text/plain` with no token, which fails three ways against
   // a normal backend and only one of them is loud. Measured against a real Laravel app: no
@@ -333,10 +336,13 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
   // so an error arrives as data both ways — while a plain-text reply is still not refused.
   const ACCEPT = "application/json, text/plain, */*";
 
-  const requestHeaders = (withBody) => {
+  // `unsafe` is whether the method changes something, which is what a CSRF token guards — so a
+  // DELETE with no body carries the token too. Laravel answers a tokenless DELETE with 419 exactly as
+  // it answers a tokenless POST. `type` is the body's content type, or nothing when there is none.
+  const requestHeaders = (withBody, unsafe = withBody, type = "application/json") => {
     const h = { "accept": ACCEPT, "x-requested-with": "XMLHttpRequest" };
-    if (withBody) {
-      h["content-type"] = "application/json";
+    if (withBody) h["content-type"] = type;
+    if (unsafe) {
       const meta = metaToken();
       const xsrf = cookie("XSRF-TOKEN");
       const django = cookie("csrftoken");
@@ -345,6 +351,136 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
       if (django) h["x-csrftoken"] = django;
     }
     return { ...h, ...(headers || {}) };
+  };
+
+  // ---- offsets: the module counts bytes and the DOM counts UTF-16 ------------------------------
+  //
+  // A Burxt String is UTF-8 and `len`, `substring` and `byte_at` count its BYTES; `selectionStart`
+  // counts UTF-16 code units. They agree on ASCII and nowhere else, so a component that put the caret
+  // at byte 12 of `héllo…` would land it one place late, and every accent before it would add one.
+  // Converted here, in both directions, because only this side holds the field's text.
+  const encoder = new TextEncoder();
+  const bytesBefore = (text, units) => encoder.encode(text.slice(0, units)).length;
+  const unitsAt = (text, bytes) => {
+    let b = 0, u = 0;
+    for (const ch of text) {
+      const cp = ch.codePointAt(0);
+      const n = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+      if (b + n > bytes) break;
+      b += n; u += ch.length;
+    }
+    return u;
+  };
+  const selectionOf = (el) => {
+    const text = String(el.value ?? "");
+    return bytesBefore(text, el.selectionStart) + "\t" + bytesBefore(text, el.selectionEnd);
+  };
+
+  // ---- key specs: `Mod+s`, `Shift+Tab`, `Escape` ------------------------------------------------
+  //
+  // The grammar star checks at compile time (`star_key_spec_trouble` in star.bx): modifiers joined by
+  // `+`, then one key. A modifier the spec does not name must be UP — so `Tab` is not `Shift+Tab` and
+  // `s` is not `Mod+s` — except Shift under a printable character, which is how `?` is typed at all.
+  // `Mod` is Cmd on a Mac and Ctrl everywhere else, which is the one thing a component cannot know.
+  const MAC = typeof navigator !== "undefined"
+    && /Mac|iPhone|iPad/.test(String(navigator.platform || navigator.userAgent || ""));
+  const NAMED = { Space: " ", Plus: "+" };
+  const keyMatches = (spec, ev) => {
+    const parts = String(spec).split("+");
+    const key = NAMED[parts[parts.length - 1]] ?? parts[parts.length - 1];
+    const want = { ctrl: false, alt: false, shift: false, meta: false };
+    for (const m of parts.slice(0, -1)) {
+      if (m === "Mod") want[MAC ? "meta" : "ctrl"] = true;
+      else if (m === "Ctrl") want.ctrl = true;
+      else if (m === "Alt") want.alt = true;
+      else if (m === "Shift") want.shift = true;
+      else if (m === "Meta") want.meta = true;
+      else return false;
+    }
+    const printable = key.length === 1;
+    const got = String(ev.key ?? "");
+    // A letter matches either case, and also by its physical key — Option on a Mac turns `s` into
+    // `ß`, so `Alt+s` would otherwise be unreachable there.
+    const same = printable
+      ? got.toLowerCase() === key.toLowerCase()
+        || (/^[a-z0-9]$/i.test(key) && (ev.code === "Key" + key.toUpperCase() || ev.code === "Digit" + key))
+      : got === key;
+    if (!same) return false;
+    if (!!ev.ctrlKey !== want.ctrl || !!ev.altKey !== want.alt || !!ev.metaKey !== want.meta) return false;
+    if (want.shift ? !ev.shiftKey : (ev.shiftKey && !printable)) return false;
+    return true;
+  };
+
+  // ---- files: read where they arrive, kept for `upload` ----------------------------------------
+  //
+  // A file is read ONCE, here, and its bytes go to the handler as base64. It is also kept under a
+  // number, so `StarCmd.Upload` can send the file itself rather than the module handing 2.8 MB of
+  // base64 back across the boundary to be decoded again.
+  const files = new Map();
+  let fileCount = 0;
+  const base64 = (buffer) => {
+    const bytes = new Uint8Array(buffer);
+    let out = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      out += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(out);
+  };
+  // One delivery per file, in order. A file over the element's `max-bytes` is REFUSED rather than
+  // read: it still arrives, with id 0 and no bytes, so the component can say why nothing happened.
+  const clean = (text) => String(text ?? "").replace(/[\t\r\n]/g, " ");
+  const deliverFiles = async (list, el, handler, key) => {
+    const most = Number(el.getAttribute("data-star-max-bytes") || 0);
+    for (const file of Array.from(list || [])) {
+      const head = `${clean(file.name)}\t${clean(file.type)}\t${file.size}`;
+      if (!(file.size <= most)) { fire(handler, key, `0\t${head}\ttoo-large\t`); continue; }
+      let bytes;
+      try { bytes = base64(await file.arrayBuffer()); }
+      catch { fire(handler, key, `0\t${head}\tunreadable\t`); continue; }
+      const id = ++fileCount;
+      files.set(id, file);
+      fire(handler, key, `${id}\t${head}\tread\t${bytes}`);
+    }
+  };
+
+  // ---- tracking: one drag, delivered as down, every move, and up --------------------------------
+  //
+  // **`on:track` exists because one `on:` per element made a drag unwritable.** A splitter needs
+  // `pointerdown`, `pointermove` and `pointerup` on the same element, and the head holds one binding.
+  // So star has one event for the whole gesture: `down,x,y`, then `move,x,y`, then `up,x,y`. The
+  // pointer is CAPTURED on down, so the moves keep arriving when it leaves a six-pixel splitter, and
+  // moves are coalesced to one per animation frame — a frame per `pointermove` would re-render a page
+  // faster than the screen can show it.
+  let tracking = null;
+  const at = (ev) => `${Math.round(ev.clientX ?? 0)},${Math.round(ev.clientY ?? 0)}`;
+  const later = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f) => f();
+  const track = (kind, ev, el, handler, key) => {
+    if (kind === "pointerdown") {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      ev.preventDefault();
+      try { if (el.setPointerCapture) el.setPointerCapture(ev.pointerId); } catch {}
+      tracking = { id: ev.pointerId, handler, key, moved: null };
+      fire(handler, key, "down," + at(ev));
+      return;
+    }
+    if (!tracking || ev.pointerId !== tracking.id) return;
+    if (kind === "pointermove") {
+      const first = tracking.moved === null;
+      tracking.moved = at(ev);
+      if (first) {
+        const held = tracking;
+        later(() => {
+          if (tracking !== held || held.moved === null) return;
+          const where = held.moved;
+          held.moved = null;
+          fire(held.handler, held.key, "move," + where);
+        });
+      }
+      return;
+    }
+    const done = tracking;
+    tracking = null;
+    fire(done.handler, done.key, "up," + at(ev));
   };
 
   // ---- commands: what the component asked the driver to go and do ------------------------------
@@ -376,6 +512,23 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
     while (pending.length) perform(pending.shift());
   };
 
+  // **The last field takes every tab after it.** A command is split on tabs, so a body, a stored
+  // text or copied code holding one was cut at its first tab — `send` and `store` did that for as
+  // long as they existed, and nobody sends a tab in JSON. `copy` of indented code is what found it.
+  const tail = (rest, i) => rest.slice(i).join("\t");
+
+  // A request whose reply arrives under the author's tag. A failed one is still an ANSWER, delivered
+  // with an empty body: a component left in `loading` with nothing ever arriving is the worst state a
+  // page can be stuck in.
+  const request = (tag, url, options) => {
+    const ctrl = new AbortController();
+    inFlight.set(tag, ctrl);
+    fetch(url, { ...options, credentials, signal: ctrl.signal })
+      .then((r) => r.text())
+      .then((body) => { inFlight.delete(tag); deliver(tag, body); })
+      .catch(() => { inFlight.delete(tag); deliver(tag, ""); });
+  };
+
   const perform = (line) => {
     const [kind, tagText, ...rest] = line.split("\t");
     const tag = Number(tagText || 0);
@@ -392,23 +545,65 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
           .catch(() => { inFlight.delete(tag); deliver(tag, ""); });
         break;
       }
-      case "send": {
-        const ctrl = new AbortController();
-        inFlight.set(tag, ctrl);
-        fetch(rest[0], { method: "POST", body: rest[1] ?? "",
-                         headers: requestHeaders(true), credentials, signal: ctrl.signal })
-          .then((r) => r.text())
-          .then((body) => { inFlight.delete(tag); deliver(tag, body); })
-          .catch(() => { inFlight.delete(tag); deliver(tag, ""); });
+      case "send":
+        request(tag, rest[0], { method: "POST", body: tail(rest, 1), headers: requestHeaders(true) });
+        break;
+      // Any method. The method arrives as the WORD star's `StarMethod` encoded, so a component cannot
+      // ask for one this list does not hold — the enum is closed and the compiler holds it.
+      case "request": {
+        const method = rest[0];
+        const body = tail(rest, 2);
+        const unsafe = method !== "GET";
+        request(tag, rest[1], body.length && method !== "GET"
+          ? { method, body, headers: requestHeaders(true, true) }
+          : { method, headers: requestHeaders(false, unsafe) });
         break;
       }
+      // A file `on:file` read, sent as itself: raw bytes, its own content type. The component names it
+      // by id, so a picture does not have to cross into the module and back out to be uploaded.
+      case "upload": {
+        const file = files.get(Number(rest[2]));
+        if (!file) { deliver(tag, ""); break; }
+        request(tag, rest[1], { method: rest[0], body: file,
+          headers: requestHeaders(true, true, file.type || "application/octet-stream") });
+        break;
+      }
+      case "select": {
+        const el = root.querySelector ? root.querySelector(rest[0]) : null;
+        if (el && typeof el.setSelectionRange === "function") {
+          const text = String(el.value ?? "");
+          if (el.focus) el.focus();
+          try { el.setSelectionRange(unitsAt(text, Number(rest[1])), unitsAt(text, Number(rest[2]))); }
+          catch {}
+        }
+        break;
+      }
+      case "caret": {
+        const el = root.querySelector ? root.querySelector(rest[0]) : null;
+        deliver(tag, el && typeof el.selectionStart === "number" ? selectionOf(el) : "");
+        break;
+      }
+      case "copy": {
+        const text = tail(rest, 0);
+        const said = (word) => () => deliver(tag, word);
+        if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(said("copied"), said("refused"));
+        } else {
+          queueMicrotask(said("refused"));
+        }
+        break;
+      }
+      case "hash":
+        // The browser fires `hashchange` itself, which is what a `Location` watch listens to.
+        if (typeof location !== "undefined") location.hash = rest[0] ?? "";
+        break;
       case "focus": {
         const el = root.querySelector ? root.querySelector(rest[0]) : null;
         if (el && el.focus) el.focus();
         break;
       }
       case "store":
-        try { localStorage.setItem(rest[0], rest[1] ?? ""); } catch {}
+        try { localStorage.setItem(rest[0], tail(rest, 1)); } catch {}
         break;
       case "load": {
         let held = "";
@@ -418,6 +613,8 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
       }
       case "go":
         if (typeof history !== "undefined") history.pushState(null, "", rest[0]);
+        // `pushState` fires nothing, so a `Location` watch is told here or never.
+        for (const told of whereabouts) told();
         break;
       case "cancel": {
         const ctrl = inFlight.get(tag);
@@ -437,14 +634,34 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
   const live = new Map();
   let asked = new Map();
 
+  const whereabouts = new Set();
+  const hasDocument = typeof document !== "undefined" && typeof document.addEventListener === "function";
+
   const stop = (tag) => {
     const held = live.get(tag);
     if (!held) return;
     if (held.kind === "every") clearInterval(held.handle);
-    if (held.kind === "key") removeEventListener("keydown", held.handle);
+    if (held.kind === "key" || held.kind === "claim") removeEventListener("keydown", held.handle);
     if (held.kind === "socket") held.handle.close();
+    if (held.kind === "location") {
+      removeEventListener("hashchange", held.handle);
+      removeEventListener("popstate", held.handle);
+      whereabouts.delete(held.handle);
+    }
+    if (held.kind === "visibility" && hasDocument) {
+      document.removeEventListener("visibilitychange", held.handle);
+    }
     live.delete(tag);
   };
+
+  // A watch that reports a CONDITION — where the page is, whether it is shown — says it once when it
+  // starts, because "tell me when it changes" with no first answer leaves the component guessing
+  // until the visitor does something. Deferred, because `start` runs while the watches are being
+  // settled and a delivery settles them again.
+  const sayFirst = (tag, handle, text) => queueMicrotask(() => {
+    const held = live.get(tag);
+    if (held && held.handle === handle) deliver(tag, text());
+  });
 
   const start = (tag, spec) => {
     const [kind, ...rest] = spec;
@@ -452,9 +669,40 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
       live.set(tag, { kind, spec, handle: setInterval(() => deliver(tag, ""), Number(rest[0])) });
     } else if (kind === "key") {
       const want = rest[0];
-      const handle = (ev) => { if (ev.key === want) deliver(tag, ev.key); };
+      const handle = (ev) => { if (keyMatches(want, ev)) deliver(tag, want); };
       addEventListener("keydown", handle);
       live.set(tag, { kind, spec, handle });
+    } else if (kind === "claim") {
+      // **Claimed means the browser's default is prevented — for THIS key, inside THIS element.**
+      // Tab indents in the editor and still moves focus everywhere else on the page, which a global
+      // claim could not say. The selection rides along because the keys worth claiming in a field
+      // are the ones that edit it at the caret.
+      const [where, want] = rest;
+      const handle = (ev) => {
+        if (!keyMatches(want, ev)) return;
+        const t = ev.target;
+        if (where && !(t && t.closest && t.closest(where))) return;
+        ev.preventDefault();
+        const caret = t && typeof t.selectionStart === "number" ? selectionOf(t) : "\t";
+        deliver(tag, want + "\t" + caret);
+      };
+      addEventListener("keydown", handle);
+      live.set(tag, { kind, spec, handle });
+    } else if (kind === "location") {
+      const where = () => typeof location === "undefined" ? "\t\t\t\t"
+        : [location.href, location.origin, location.pathname, location.search, location.hash].join("\t");
+      const handle = () => deliver(tag, where());
+      addEventListener("hashchange", handle);
+      addEventListener("popstate", handle);
+      whereabouts.add(handle);
+      live.set(tag, { kind, spec, handle });
+      sayFirst(tag, handle, where);
+    } else if (kind === "visibility") {
+      const shown = () => hasDocument && document.visibilityState === "hidden" ? "hidden" : "visible";
+      const handle = () => deliver(tag, shown());
+      if (hasDocument) document.addEventListener("visibilitychange", handle);
+      live.set(tag, { kind, spec, handle });
+      sayFirst(tag, handle, shown);
     } else if (kind === "socket") {
       const sock = new WebSocket(rest[0]);
       sock.addEventListener("message", (ev) => deliver(tag, String(ev.data)));
@@ -476,19 +724,53 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
   paint();
   if (watch) { asked = new Map(); watch(write("state", state)); settleWatches(); }
 
+  // One handler run: the next state, the page, the subscriptions, then whatever it asked for. An
+  // event calls this at once; `on:file` calls it when the bytes have been read.
+  const fire = (handler, key, value) => {
+    asked = new Map();
+    frame(handler, write("key", key), write("value", value), write("state", state));
+    paint();
+    settleWatches();
+    while (pending.length) perform(pending.shift());
+  };
+
   // ONE delegated listener per event kind. The page carries `data-star-h` indices and nothing
   // executable, so there is no inline handler anywhere and nothing bound to a node the reconciler
-  // will replace.
-  for (const kind of WIRED) {
+  // will replace. `pointercancel` is not an event star accepts; it is how `on:track` learns that a
+  // drag ended without a `pointerup` — the browser took the pointer for a scroll.
+  for (const kind of [...WIRED, "pointercancel"]) {
     root.addEventListener(kind, (ev) => {
-      const el = ev.target.closest ? ev.target.closest("[data-star-h]") : null;
+      // A file dragged over a button INSIDE a drop zone is still over the zone, so the drag events
+      // look for the zone first; everything else answers to the nearest handler, as it always has.
+      const zone = (kind === "dragover" || kind === "drop") && ev.target.closest
+        ? ev.target.closest('[data-star-on="file"]') : null;
+      const el = zone || (ev.target.closest ? ev.target.closest("[data-star-h]") : null);
       if (!el) return;
-      if (PREVENT.has(kind)) ev.preventDefault();
 
       // The handler index is per EVENT as well as per element: `on:click` and `on:input` on the same
       // element are two handlers, and the attribute names which.
       const attr = el.getAttribute("data-star-h");
       if (attr === null) return;
+      const declared = el.getAttribute("data-star-on");
+
+      // star's own two events, each made of several DOM ones. Answered before the strict match
+      // below, which would otherwise refuse `pointerdown` for an element that asked for `track`.
+      if (declared === "track" && TRACKED.has(kind)) {
+        const keyed = el.closest("[data-star-key]");
+        track(kind, ev, el, BigInt(attr), keyed ? keyed.getAttribute("data-star-key") : "");
+        return;
+      }
+      if (declared === "file" && (kind === "change" || kind === "drop" || kind === "dragover")) {
+        if (kind !== "change") ev.preventDefault();
+        if (kind === "dragover") return;
+        const keyed = el.closest("[data-star-key]");
+        const list = kind === "drop" ? (ev.dataTransfer && ev.dataTransfer.files) : el.files;
+        deliverFiles(list, el, BigInt(attr), keyed ? keyed.getAttribute("data-star-key") : "");
+        // The same file picked twice is a second pick, and a field still holding it fires no change.
+        if (kind === "change") { try { el.value = ""; } catch {} }
+        return;
+      }
+      if (PREVENT.has(kind)) ev.preventDefault();
 
       // **The event the document asked for, or nothing.** Without this the index alone decided, so
       // every one of the kinds below reached every handler: `on:click` ran on `mouseover`, on
@@ -501,7 +783,7 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
       // is how a save button came to run on `mouseover`. The client repaints from the module on mount,
       // so server HTML from an older build carries the attribute a moment later — losing a click
       // during load is the cheaper failure by a wide margin.
-      if (el.getAttribute("data-star-on") !== kind) return;
+      if (declared !== kind) return;
 
       const handler = BigInt(attr);
 
@@ -509,12 +791,7 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
       const keyed = el.closest("[data-star-key]");
       const key = keyed ? keyed.getAttribute("data-star-key") : "";
 
-      asked = new Map();
-      frame(handler, write("key", key), write("value", valueOf(kind, ev, el)),
-            write("state", state));
-      paint();
-      settleWatches();
-      while (pending.length) perform(pending.shift());
+      fire(handler, key, valueOf(kind, ev, el));
     }, CAPTURED.has(kind));
   }
 
