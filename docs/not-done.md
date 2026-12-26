@@ -47,16 +47,35 @@ So the server **says on startup that they are unavailable, and the protocol test
 so**. Nothing degrades silently, and the day BMX chooses to add `bmx_lint` to its own public surface the
 warnings come back with no change here.
 
-**Publishing a component library needs a compiler newer than any release.** star's side is built:
-`use "mylib/Card.sbmx"` resolves through the package, the component is generated into `.star/` in your
-tree, and its props are checked at the call site exactly as a local component's are. It works by asking
-the compiler where a package sits — `burxt where` — because that location is derived from the
-dependency's source and is deliberately not something star may re-derive.
+**UI libraries: what a web component can ask for that star cannot give it yet.** Tailwind, Bootstrap's
+CSS and web components (Shoelace, Material Web, Ionic, your own) work — see
+[how do I use a UI library](how-do-i.html). These are the edges, named exactly:
 
-That command is **not in a Burxt release yet**, so on today's `burxt` a package-qualified import falls
-back to being read as a path and is refused, with the compiler's own message passed through underneath
-star's. A third-party *Burxt library* has always worked and still does — declare it, `use
-"mylib/money.bx"` in your `===bx` section, and the compiler resolves it the ordinary way.
+- **A property that is not text.** star sets attributes, and an attribute is a string. A component that
+  takes an array or an object only as a JavaScript property — a chart's `data`, a data grid's `rows`, an
+  `items` list — cannot be given one. Use the component's attribute or its children when it has them
+  (most take options as children, as `sl-option` inside `sl-select` does); otherwise it is out of reach.
+- **Calling a method on an element.** `dialog.show()`, `input.select()`, `chart.update()` — there is no
+  way to call one. Drive the attribute instead (`open={{ model.open }}`), which every component in the
+  examples supports; `StarCmd.Focus` covers focusing.
+- **An event dispatched without `composed: true` inside a component's shadow root** never reaches the
+  page, so nothing outside the component can listen to it. That is the platform's rule, not star's;
+  every public event in Shoelace, Material Web and Ionic is composed.
+- **A plain lowercase custom event on an ordinary element.** Material Web's dialog fires `closed`; star
+  accepts `on:closed` on the `md-dialog` itself but refuses it on a wrapping `div`, because there it
+  cannot be told from a misspelled DOM event. Put the `on:` on the component.
+- **Two events on one component** — a dialog's `sl-request-close` and `sl-after-hide` — is the
+  one-event-per-element rule above; wrap the component in a `div` for the second, which works because
+  both bubble.
+- **A component whose state is a property only.** star drives a component through attributes. One that
+  ignores attribute changes after it starts — reading `value` once — cannot be reset from the model.
+- **Custom element names with `.` or non-ASCII letters**, which the standard allows, are refused: the
+  renderer only emits names of letters, digits, `-` and `_`.
+- **Class changes made by a library's JavaScript on an ordinary element** — Bootstrap's modal and
+  dropdown plugins — are put back by the next paint, because the view says what the class is. Custom
+  elements keep the attributes they set on themselves; built-in elements do not.
+- **A server-rendered custom element** arrives as its light DOM and is upgraded when the library loads,
+  so it paints unstyled for a moment. Declarative shadow DOM is not emitted.
 
 **A block that only wraps something is still worth avoiding.** A `span` holding nothing but a square
 is three tokens of markup for a shape CSS can draw — `===style.local` with a `::before` is usually the

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>star-burxt with Tailwind CSS</title>
+
+<!--
+  examples/WithTailwind.sbmx, built with: ./star-build examples/WithTailwind.sbmx tailwind examples
+
+  The shell is yours: star never writes it and never rewrites it, so a library goes in the <head>
+  exactly as its own documentation says. Pinned to an exact version, with the hash the CDN serves.
+-->
+<!-- Tailwind's browser build: it reads the class attributes on the page and writes the CSS they need,
+     including for elements star adds and classes the model changes later. For production, build a
+     stylesheet with the Tailwind CLI instead and link it like any other. -->
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js"
+        integrity="sha384-t+qLIxS5zM/KF99/doWY+dxTsavdvgayaZt8A9ntLsUjEkiXzYl5M3Ij8zVFPL9j"
+        crossorigin="anonymous"></script>
+<!-- `dark:` follows a `dark` class the model puts on the outermost element, not the OS setting. -->
+<style type="text/tailwindcss">
+  @custom-variant dark (&:where(.dark, .dark *));
+</style>
+
+</head>
+<body>
+<div id="root"></div>
+
+<script type="module">
+  import { mount } from './app.js';
+  import { reconcile } from './reconcile.js';
+
+  await mount({
+    wasm: new URL('./tailwind.wasm', import.meta.url),
+    root: document.getElementById('root'),
+    component: 'tailwind',
+    reconcile,
+  });
+  document.body.dataset.mounted = 'yes';
+</script>
+</body>
+</html>

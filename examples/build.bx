@@ -67,6 +67,25 @@ let bx: String = out + "/" + name + ".bx";
 let object: String = out + "/" + name + ".o";
 let module: String = out + "/" + name + ".wasm";
 
+// **The name you build under becomes a function, and so do yours.** `star-build Plans.sbmx plans`
+// generates `function plans(model: Model)`; a helper called `plans()` in the `===bx` section is then a
+// second definition, and the compiler says so about a file the reader never wrote — `function plans is
+// defined twice --> ./plans.bx:67` — while `star-check`, which does not know the build name, had said
+// "no problems". Found by writing the Tailwind guide, whose helper was the obvious name for a list of
+// plans. Said here, where both names are known.
+match file_read_maybe(path) {
+    None => { }
+    Some(document) => {
+        if string_contains(document, "function " + name + "(") {
+            print_error("`" + path + "` defines a function called `" + name + "`, and `" + name
+                + "` is the name this builds the component under — the component becomes `function "
+                + name + "(model)`, so the two would collide. Rename the function, or build under"
+                + " another name: `star-build " + path + " " + name + "_app`.");
+            exit(2);
+        }
+    }
+}
+
 let made: Int = os_run("mkdir -p " + shell_quote(out));
 if made != 0 { print_error("cannot make " + out); exit(2); }
 
@@ -99,14 +118,61 @@ if generated != 0 {
     // leaves a truncated artefact that the next reader cannot distinguish from a real one. Remove it:
     // no output is an honest answer and an empty file is not.
     let gone: Bool = file_delete(bx);
-    print_error("`" + generator + "` did not run. star's commands are built from its own checkout —"
-        + " see `docs/install.md` — and must be on PATH or named by STAR_GENERATE.");
+    // **"did not run" only when it did not run.** 127 and 126 are the shell's own answers — not found,
+    // not executable. Anything else is the generator refusing the DOCUMENT, and it has already said why
+    // on stderr: an unclosed `:Card:` printed `BMX-E031 … no :!Card:` and then, under it, this line
+    // telling the reader to check their PATH — on a machine where the generator had just run. Two
+    // causes, opposite fixes, one message; the 2026-12-26 package round trip is what printed it.
+    if generated == 127 || generated == 126 {
+        print_error("`" + generator + "` did not run. star's commands are built from its own checkout —"
+            + " see `docs/install.md` — and must be on PATH or named by STAR_GENERATE.");
+    }
     exit(generated);
+}
+
+// The directory a source sits in, with no trailing slash: `.` for a bare name.
+pure function directory_of(file: String) -> String allocates {
+    let mutable cut: Int = len(file) - 1;
+    while cut >= 0 && byte_at(file, cut) != 47 { cut -= 1; }
+    if cut < 0 { return "."; }
+    if cut == 0 { return "/"; }
+    return substring(file, 0, cut);
+}
+
+pure function without_trailing_slash(dir: String) -> String allocates {
+    if len(dir) > 1 && byte_at(dir, len(dir) - 1) == 47 { return substring(dir, 0, len(dir) - 1); }
+    return dir;
 }
 
 match file_read_maybe(bx) {
     None => { print_error("the generator wrote nothing to " + bx); exit(2); }
-    Some(program) => {
+    Some(generated_program) => {
+        // **A child's import is relative to the SOURCE, and this file may not be beside it.** The
+        // generator writes `use "./Badge.bx"` for a local component and `use ".star/cardlib/Card.bx"`
+        // for a packaged one, and writes those children beside the document — correct for
+        // `star-generate`, whose output sits there too. `star-build Page.sbmx page out` put the parent
+        // in `out/`, where `./Badge.bx` names a file that does not exist, so every component with a
+        // child failed to build into an output directory: `cannot read out/.star/cardlib/Card.bx`.
+        // Found by the package round trip in `tests/consuming.bx`, the first check to build a parent
+        // anywhere but beside its source.
+        //
+        // So when the two directories differ the imports are re-anchored at the source's directory,
+        // absolutely: the compiler resolves an absolute `use` as written, and an output directory is
+        // build output, never committed, so a path naming this machine costs nothing.
+        let mutable program: String = generated_program;
+        let source_dir: String = directory_of(path);
+        if without_trailing_slash(source_dir) != without_trailing_slash(out) {
+            let mutable anchor: String = source_dir;
+            if byte_at(source_dir, 0) != 47 {
+                match os_cwd() {
+                    None => { print_error("cannot tell which directory this is running from"); exit(2); }
+                    Some(here) => { anchor = here + "/" + source_dir; }
+                }
+            }
+            program = string_replace(program, "\nuse \"./", "\nuse \"" + anchor + "/");
+            program = string_replace(program, "\nuse \".star/", "\nuse \"" + anchor + "/.star/");
+            let rewrote: Int = file_write(bx, program);
+        }
         // **A stateless component links to a module that exports NOTHING, and the linker is right to
         // do it.** `--gc-sections` keeps only what an export roots, and this build's roots are
         // `first`, `frame`, `arrived` and `watch` — none of which a document without `to_text` and

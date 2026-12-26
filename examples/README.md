@@ -32,6 +32,9 @@ document listed exists and checks clean, and every row says what it is for.
 | `Board.sbmx` | noughts and crosses: rules as a pure function, a winner derived rather than trusted | |
 | `Tally.sbmx` | a counter clicked by a **real** mouse — `tools/clicks.mjs` drives Chrome's input pipeline, never `element.click()` | **star v0.2.0 counted 0 → 11 → 17**: a real click is ten events and the driver ran the handler for every one; synthetic clicks send one, so every test read 1 |
 | `Editor.sbmx` | a code editor in miniature: copy, a file picked or dropped and `PUT`, a `DELETE`, the caret read and set, claimed `Tab` and `Mod+s`, where the page is, a dragged splitter, a hidden tab | **a textarea lost its first blank line on every keystroke**, `aria-pressed={{ … }}` could not carry a value, and `:for: e in …` was refused beside `Msg.Problem(key)` because `e` is inside `key` |
+| `WithTailwind.sbmx` | Tailwind utilities from its CDN (`with-tailwind.html`): dark mode chosen by the model, a grid that is three columns wide and one narrow | Tailwind 4 writes its palette in OKLCH, so the browser check compares a colour with itself rather than with an RGB literal |
+| `WithBootstrap.sbmx` | Bootstrap's grid, buttons and form controls, with validation classes the model chooses (`with-bootstrap.html`) | its JavaScript plugins add classes the next paint puts back, so the alert is the model's |
+| `WithShoelace.sbmx` | Shoelace's web components — an input, a rating, a switch, a badge, a dialog, a details — with their own events driving the model and the model driving them back (`with-shoelace.html`) | **v0.3.0 refused `:sl-button:` outright**, installed no listener for `sl-input`, and its reconciler closed an `sl-details` the person had opened on the next keystroke anywhere on the page |
 
 ## Running one
 

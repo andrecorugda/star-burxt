@@ -58,8 +58,18 @@ match file_read_maybe(path) {
                 // else, because a relative `@import` has to mean what its author meant.
                 let mutable sheet: String = "";
                 let mutable si: Int = 0;
+                // **The stem, not the name.** `known[si].source` is where the child's files were
+                // written: `Card` beside this document, `sub/Card` for `use "sub/Card.sbmx"`, and
+                // `.star/cardlib/Card` for a packaged one. The name alone imported `./Card.css` for all
+                // three, so a component library's styles never reached the page that installed it —
+                // found by opening the package app the UI-library guide builds, whose card had no
+                // border, while every build and check reported success.
                 while si < len(known) {
-                    sheet = sheet + "@import \"./" + known[si].name + ".css\";\n";
+                    let mutable stem: String = known[si].source;
+                    if !string_starts_with(stem, "./") && !string_starts_with(stem, "/") {
+                        stem = "./" + stem;
+                    }
+                    sheet = sheet + "@import \"" + stem + ".css\";\n";
                     si += 1;
                 }
                 sheet = sheet + component.style;

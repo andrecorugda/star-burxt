@@ -1,0 +1,407 @@
+// Every guide under `docs/guides/` is run exactly as written: its files written, its commands run, and
+// what they print compared with what the page shows.
+//
+//     burxt build tools/guides.bx -o star-guides
+//     ./star-guides
+//     ./star-guides --prove-it        # the control: two planted defects per page, each must be named
+//
+// **A guide is a promise of a different kind from an example.** `tools/docs.bx` generates every `.sbmx`
+// fence on the site, one at a time, in a scratch file — which is right for a reference page of fragments
+// and wrong for a tutorial, where step 9 imports the file step 9 also wrote and step 6's build only means
+// something after step 2 built the commands. A tutorial is a script, so this reads it as one. That is
+// also why `docs.bx` leaves this directory to this file, and why this file asserts it saw every fence it
+// was left: a page both checkers skip is the one nobody checks.
+//
+// ---- how a page is read --------------------------------------------------------------------------
+//
+//   a file      a line that is exactly **`name`**, then a fenced block: the block is written to `name`
+//               in the directory the commands have reached
+//   commands    a ```sh block: run in that directory, one shell, `set -e`
+//   output      a ```text block straight after a ```sh block: every line of it must appear in what
+//               the commands printed — and then the commands may fail, because showing a refusal is
+//               the point of half of them
+//   an example  an ```sbmx block with no file name above it: `star-check` must accept it alone
+//
+// The directory and `PATH` carry over from one block to the next, as they would in a reader's terminal.
+//
+// ---- the three lines that are not run as written, and why each is honest -------------------------
+//
+//   `git clone … star-burxt`   becomes a copy of THIS working tree. Cloning the tag would test the last
+//                              release instead of the change being made, and before a release is tagged
+//                              the tag does not exist. `.burxt/` is copied too, so `burxt fetch` has
+//                              nothing to download where the checkout already fetched.
+//   `…/serve <port>`           is started in the background on a port of this run's choosing, asked
+//                              for `index.html` and every `.wasm` in the folder, the bytes compared
+//                              with the files, and stopped. A reader leaves it running; a check cannot.
+//   (nothing else)             every other line — `mkdir`, `cd`, `export`, `burxt build`, `star-build`
+//                              — runs as the page prints it.
+//
+// What this cannot see is the browser: a page that builds and serves can still draw the wrong thing.
+// The guides' pages were opened in Chrome and clicked when they were written; the UI libraries they use
+// are driven in a real browser on every CI run by `tools/libraries.mjs`.
+use "std/files.bx";
+use "std/string.bx";
+use "std/os.bx";
+
+const GUIDES: String = "docs/guides";
+
+// 1 a file, 2 commands, 3 an example.
+class Step { kind: Int, path: String, body: String, expect: String, line: Int }
+
+pure function contains(haystack: String, needle: String) -> Bool {
+    return string_find(haystack, needle) >= 0;
+}
+
+// `**`name`**` on a line of its own, answered as `name`, or "".
+pure function caption(line: String) -> String allocates {
+    let t: String = string_trim(line);
+    if len(t) < 7 { return ""; }
+    if !string_starts_with(t, "**`") || !string_ends_with(t, "`**") { return ""; }
+    let name: String = substring(t, 3, len(t) - 6);
+    if contains(name, "`") || contains(name, " ") { return ""; }
+    return name;
+}
+
+function steps_of(text: String) -> [Step] allocates {
+    let mutable out: [Step] = [];
+    let rows: [String] = string_lines(text);
+    let mutable named: String = "";
+    // Whether anything but blank lines stood between the last fence and this one: an output block
+    // belongs to the commands only when it follows them directly.
+    let mutable prose: Bool = true;
+    let mutable i: Int = 0;
+    while i < len(rows) {
+        let row: String = rows[i];
+        if string_starts_with(row, "```") {
+            let tag: String = string_trim(substring(row, 3, len(row) - 3));
+            let start: Int = i + 1;
+            let mutable body: String = "";
+            i += 1;
+            while i < len(rows) && string_trim(rows[i]) != "```" {
+                body = body + rows[i] + "\n";
+                i += 1;
+            }
+            if len(named) > 0 {
+                let a: Int = push(out, Step { kind: 1, path: named, body: body, expect: "", line: start });
+            } else {
+                if tag == "sh" {
+                    let b: Int = push(out, Step { kind: 2, path: "", body: body, expect: "", line: start });
+                }
+                if tag == "text" && !prose && len(out) > 0 && out[len(out) - 1].kind == 2 {
+                    let last: Step = out[len(out) - 1];
+                    out[len(out) - 1] = Step { kind: 2, path: "", body: last.body, expect: body, line: last.line };
+                }
+                if tag == "sbmx" {
+                    let c: Int = push(out, Step { kind: 3, path: "", body: body, expect: "", line: start });
+                }
+            }
+            named = "";
+            prose = false;
+        } else {
+            if len(string_trim(row)) > 0 {
+                named = caption(row);
+                prose = true;
+            }
+        }
+        i += 1;
+    }
+    return out;
+}
+
+// ---- running a page ------------------------------------------------------------------------------
+
+pure function directory_of(file: String) -> String allocates {
+    let mutable cut: Int = len(file) - 1;
+    while cut >= 0 && byte_at(file, cut) != 47 { cut -= 1; }
+    if cut <= 0 { return "."; }
+    return substring(file, 0, cut);
+}
+
+pure function words(line: String) -> [String] allocates {
+    let mutable out: [String] = [];
+    let pieces: [String] = string_split(string_trim(line), " ");
+    for piece in pieces {
+        if len(piece) > 0 { let a: Int = push(out, piece); }
+    }
+    return out;
+}
+
+pure function is_port(text: String) -> Bool {
+    if len(text) == 0 { return false; }
+    let mutable i: Int = 0;
+    while i < len(text) {
+        let c: Int = byte_at(text, i);
+        if c < 48 || c > 57 { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+// A line as this run executes it: the two substitutions in the header, and every other line untouched.
+function as_run(line: String, repo: String, port: Int, scratch: String) -> String allocates {
+    let w: [String] = words(line);
+    if len(w) >= 3 && w[0] == "git" && w[1] == "clone" && contains(line, "github.com/andrecorugda/star-burxt") {
+        let mutable into: String = "star-burxt";
+        let last: String = w[len(w) - 1];
+        if !contains(last, "github.com") { into = last; }
+        let q: String = file_quote(repo);
+        return "mkdir -p " + file_quote(into) + " && (cd " + q
+            + " && git ls-files -co --exclude-standard | while IFS= read -r f; do"
+            + " [ -e \"$f\" ] && printf '%s\\n' \"$f\"; done | tar -cf - -T -) | (cd " + file_quote(into)
+            + " && tar -xf -) && if [ -d " + q + "/.burxt ]; then cp -r " + q + "/.burxt " + file_quote(into)
+            + "/; fi";
+    }
+    if len(w) == 2 && string_ends_with(w[0], "serve") && is_port(w[1]) {
+        let p: String = to_string(port);
+        let pid: String = file_quote(scratch + "/serve.pid");
+        let got: String = file_quote(scratch + "/served");
+        return w[0] + " " + p + " > " + file_quote(scratch + "/serve.log") + " 2>&1 & echo $! > " + pid + "\n"
+            + "up=no; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do"
+            + " if curl -sf http://localhost:" + p + "/ -o /dev/null; then up=yes; break; fi; sleep 0.25; done\n"
+            + "if [ $up = no ]; then echo \"the server never answered on " + p + "\"; kill $(cat " + pid + "); exit 1; fi\n"
+            + "for f in index.html *.wasm; do curl -sf http://localhost:" + p + "/$f -o " + got
+            + " && cmp -s " + got + " \"$f\" || \{ echo \"the server did not serve $f as it is on disk\"; kill $(cat "
+            + pid + "); exit 1; \}; echo \"served $f\"; done\n"
+            + "kill $(cat " + pid + ")";
+    }
+    return line;
+}
+
+class Run { failures: [String], files: Int, commands: Int, outputs: Int, examples: Int }
+
+// The value after `@@name=` on its own line, or the fallback.
+pure function reported(output: String, name: String, fallback: String) -> String allocates {
+    let rows: [String] = string_lines(output);
+    let mutable found: String = fallback;
+    for row in rows {
+        if string_starts_with(row, "@@" + name + "=") {
+            found = substring(row, len(name) + 3, len(row) - len(name) - 3);
+        }
+    }
+    return found;
+}
+
+pure function without_reports(output: String) -> String allocates {
+    let rows: [String] = string_lines(output);
+    let mutable out: String = "";
+    for row in rows {
+        if !string_starts_with(row, "@@") { out = out + row + "\n"; }
+    }
+    return out;
+}
+
+pure function indented(text: String) -> String allocates {
+    let rows: [String] = string_lines(string_trim(text));
+    let mutable out: String = "";
+    let mutable n: Int = 0;
+    for row in rows {
+        if n < 12 { out = out + "\n        | " + row; }
+        n += 1;
+    }
+    if n > 12 { out = out + "\n        | … " + to_string(n - 12) + " more lines"; }
+    return out;
+}
+
+function run_page(page: String, steps: [Step], repo: String, work: String, port: Int) -> Run
+        allocates touches commands, files, input {
+    let mutable failures: [String] = [];
+    let mutable files: Int = 0;
+    let mutable commands: Int = 0;
+    let mutable outputs: Int = 0;
+    let mutable examples: Int = 0;
+    let root: String = work + "/reader";
+    let scratch: String = work + "/run";
+    let made_root: Bool = file_make_directory(root);
+    let made_scratch: Bool = file_make_directory(scratch);
+    let mutable cwd: String = root;
+    let mutable path: String = os_env_or("PATH", "");
+    let mutable n: Int = 0;
+    for step in steps {
+        let at: String = page + ":" + to_string(step.line);
+        if step.kind == 1 {
+            files += 1;
+            let target: String = cwd + "/" + step.path;
+            let made: Bool = file_make_directory(directory_of(target));
+            let wrote: Int = file_write(target, step.body);
+        }
+        if step.kind == 2 {
+            commands += 1;
+            let mutable script: String = "set -e\ncd " + file_quote(cwd) + "\nexport PATH=" + file_quote(path) + "\n";
+            let rows: [String] = string_lines(step.body);
+            for row in rows {
+                let t: String = string_trim(row);
+                if len(t) > 0 && !string_starts_with(t, "#") {
+                    script = script + as_run(row, repo, port, scratch) + "\n";
+                }
+            }
+            script = script + "printf '\\n@@cwd=%s\\n@@path=%s\\n' \"$PWD\" \"$PATH\"\n";
+            let script_file: String = scratch + "/step.sh";
+            let put: Int = file_write(script_file, script);
+            let ran: Capture = os_capture_status("sh " + file_quote(script_file) + " 2>&1");
+            let said: String = without_reports(ran.output + ran.errors);
+            cwd = reported(ran.output, "cwd", cwd);
+            path = reported(ran.output, "path", path);
+            if len(step.expect) > 0 {
+                outputs += 1;
+                let wanted: [String] = string_lines(step.expect);
+                for want in wanted {
+                    let w: String = string_trim(want);
+                    if len(w) > 0 && !contains(said, w) {
+                        let a: Int = push(failures, at + " shows `" + w + "` and the commands did not print it:"
+                            + indented(said));
+                    }
+                }
+            } else {
+                if ran.code != 0 {
+                    let b: Int = push(failures, at + " failed (exit " + to_string(ran.code) + "):" + indented(said));
+                }
+            }
+        }
+        if step.kind == 3 {
+            examples += 1;
+            n += 1;
+            let dir: String = scratch + "/example-" + to_string(n);
+            let made_dir: Bool = file_make_directory(dir);
+            let wrote_example: Int = file_write(dir + "/Example.sbmx", step.body);
+            let judged: Capture = os_capture_status("cd " + file_quote(dir) + " && PATH="
+                + file_quote(repo + ":" + os_env_or("PATH", "")) + " star-check Example.sbmx 2>&1");
+            if judged.code != 0 {
+                let c: Int = push(failures, at + " is an example `star-check` refuses:"
+                    + indented(judged.output + judged.errors));
+            }
+        }
+    }
+    return Run { failures: failures, files: files, commands: commands, outputs: outputs, examples: examples };
+}
+
+// ---- the two plants ------------------------------------------------------------------------------
+//
+// One per kind of promise a page makes. **Each is verified present before its verdict is read**: a plant
+// that did not land looks exactly like a page that passed.
+//
+//   output   the first ```text block gains a line no command prints
+//   file     the first `.sbmx` file written loses its `:!props:`, which every star command refuses
+
+function planted(steps: [Step], which: Int) -> [Step] allocates {
+    let mutable out: [Step] = [];
+    let mutable done: Bool = false;
+    for step in steps {
+        let mutable s: Step = step;
+        if !done && which == 1 && step.kind == 2 && len(step.expect) > 0 {
+            s = Step { kind: 2, path: "", body: step.body, expect: step.expect + "a line no command prints\n", line: step.line };
+            done = true;
+        }
+        if !done && which == 2 && step.kind == 1 && string_ends_with(step.path, ".sbmx") && contains(step.body, ":!props:") {
+            s = Step { kind: 1, path: step.path, body: string_replace_first(step.body, ":!props:", ""), expect: "", line: step.line };
+            done = true;
+        }
+        let a: Int = push(out, s);
+    }
+    if !done { return []; }
+    return out;
+}
+
+// ---- the program ---------------------------------------------------------------------------------
+
+let prove: Bool = os_arg_count() > 1 && os_arg(1) == "--prove-it";
+
+let mutable pages: [String] = [];
+match file_walk(GUIDES) {
+    None => { }
+    Some(found) => {
+        for f in found {
+            if string_ends_with(f, ".md") { let a: Int = push(pages, f); }
+        }
+    }
+}
+if len(pages) == 0 {
+    print("FAIL  no guide in " + GUIDES + " — a check that finds nothing has checked nothing");
+    exit(1);
+}
+
+let mutable repo: String = ".";
+match os_cwd() { None => { } Some(here) => { repo = here; } }
+if !file_exists(repo + "/star-check") {
+    print_error("build star-check first: burxt build examples/check.bx -o star-check");
+    exit(2);
+}
+
+let mutable wrong: Int = 0;
+let mutable caught: Int = 0;
+let mutable planted_count: Int = 0;
+let mutable port: Int = 18600 + remainder(os_pid(), 300);
+for page in pages {
+    let steps: [Step] = steps_of(file_read(page));
+    let mutable kinds: [Int] = [0, 0, 0, 0];
+    for s in steps { kinds[s.kind] = kinds[s.kind] + 1; }
+    if kinds[1] == 0 || kinds[2] == 0 {
+        print("FAIL  " + page + " has " + to_string(kinds[1]) + " files and " + to_string(kinds[2])
+            + " command blocks — a guide this file cannot run is a guide nothing runs");
+        wrong += 1;
+    } else {
+        let mutable variants: [Int] = [0];
+        if prove { variants = [1, 2]; }
+        for v in variants {
+            let mutable run_steps: [Step] = steps;
+            if v > 0 {
+                run_steps = planted(steps, v);
+                if len(run_steps) == 0 {
+                    print("FAIL  " + page + ": plant " + to_string(v) + " found nowhere to land, so this"
+                        + " control would prove nothing about it");
+                    wrong += 1;
+                }
+            }
+            if len(run_steps) > 0 {
+                match file_temp_directory("star-guides") {
+                    None => { print_error("cannot make a temporary directory"); exit(2); }
+                    Some(work) => {
+                        port += 1;
+                        let run: Run = run_page(page, run_steps, repo, work, port);
+                        // `STAR_GUIDES_KEEP=1` leaves the reader's folder behind and names it, so the pages a guide
+                        // builds can be opened in a browser — the one thing this file cannot look at.
+                        if len(os_env_or("STAR_GUIDES_KEEP", "")) > 0 {
+                            print("        kept " + work + "/reader");
+                        } else {
+                            let cleaned: Int = os_run("rm -rf " + file_quote(work));
+                        }
+                        if v == 0 {
+                            if len(run.failures) == 0 {
+                                print("  ok    " + page + ": " + to_string(run.files) + " files written, "
+                                    + to_string(run.commands) + " command blocks run, " + to_string(run.outputs)
+                                    + " outputs matched, " + to_string(run.examples) + " examples checked");
+                            } else {
+                                for f in run.failures { print("  FAIL  " + f); }
+                                wrong += len(run.failures);
+                            }
+                        } else {
+                            planted_count += 1;
+                            if len(run.failures) > 0 {
+                                caught += 1;
+                                print("  ok    " + page + ": plant " + to_string(v) + " named — "
+                                    + string_lines(run.failures[0])[0]);
+                            } else {
+                                print("  FAIL  " + page + ": plant " + to_string(v) + " passed unnoticed");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+print("");
+if prove {
+    if wrong == 0 && planted_count > 0 && caught == planted_count {
+        print("the control held: " + to_string(caught) + " of " + to_string(planted_count) + " plants named");
+        exit(0);
+    }
+    print("THE CONTROL DID NOT HOLD: " + to_string(caught) + " of " + to_string(planted_count) + " plants named");
+    exit(1);
+}
+if wrong > 0 {
+    if wrong == 1 { print("1 thing in the guides does not happen as written"); }
+    else { print(to_string(wrong) + " things in the guides do not happen as written"); }
+    exit(1);
+}
+print("every guide runs as written");

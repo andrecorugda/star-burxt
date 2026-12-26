@@ -1,0 +1,127 @@
+===bx
+// page: examples/with-tailwind.html
+// Tailwind CSS on a star component: utilities, dark mode driven by the model, and a responsive grid.
+//
+// Nothing here is star-specific. Tailwind reads the `class` attributes on the page — the browser build
+// from its CDN in `with-tailwind.html`, or a stylesheet its CLI builds from these `.sbmx` files — and a
+// class is an ordinary attribute value to star, `dark:bg-slate-900` and `md:grid-cols-3` included.
+//
+// Dark mode is a class on the outermost element, chosen by the model, so it survives a reload when the
+// state does. The page's shell tells Tailwind to key `dark:` off that class rather than off the
+// operating system's setting.
+use "std/json.bx";
+
+class Plan { id: Int, name: String, price: Int, blurb: String }
+class Model { dark: Bool, chosen: Int, seats: Int }
+enum Msg { Theme, Choose(String), More, Fewer }
+
+pure function update(msg: Msg, m: Model) -> Model {
+    match msg {
+        Theme     => { return Model { dark: !m.dark, chosen: m.chosen, seats: m.seats }; }
+        Choose(k) => { return Model { dark: m.dark, chosen: string_to_int(k, 0), seats: m.seats }; }
+        More      => { return Model { dark: m.dark, chosen: m.chosen, seats: m.seats + 1 }; }
+        Fewer     => {
+            if m.seats <= 1 { return m; }
+            return Model { dark: m.dark, chosen: m.chosen, seats: m.seats - 1 };
+        }
+    }
+}
+
+pure function plans() -> [Plan] allocates {
+    let mutable out: [Plan] = [];
+    let a: Int = push(out, Plan { id: 1, name: "Hobby", price: 0, blurb: "One project, community support." });
+    let b: Int = push(out, Plan { id: 2, name: "Team", price: 12, blurb: "Unlimited projects and a shared inbox." });
+    let c: Int = push(out, Plan { id: 3, name: "Scale", price: 40, blurb: "Audit logs, SSO and a named engineer." });
+    return out;
+}
+
+pure function shell(m: Model) -> String allocates {
+    if m.dark { return "dark"; }
+    return "";
+}
+
+// The card's classes: the chosen one is ringed. Utilities are composed here, in Burxt, like any text.
+pure function card(m: Model, p: Plan) -> String allocates {
+    let base: String = "rounded-2xl border p-6 shadow-sm transition bg-white border-slate-200 dark:bg-slate-800 dark:border-slate-700";
+    if p.id == m.chosen { return base + " ring-2 ring-indigo-500"; }
+    return base + " hover:border-indigo-300";
+}
+
+pure function total(m: Model) -> String allocates {
+    let ps: [Plan] = plans();
+    let mutable price: Int = 0;
+    for p in ps {
+        if p.id == m.chosen { price = p.price; }
+    }
+    return "$" + to_string(price * m.seats) + " / month for " + to_string(m.seats) + " seats";
+}
+
+pure function theme_label(m: Model) -> String {
+    if m.dark { return "Light mode"; }
+    return "Dark mode";
+}
+
+pure function to_text(m: Model) -> String allocates {
+    let mutable f: [Field] = [];
+    let a: Int = push(f, json_field("dark", json_truth(m.dark)));
+    let b: Int = push(f, json_field("chosen", json_int(m.chosen)));
+    let c: Int = push(f, json_field("seats", json_int(m.seats)));
+    return json_render(json_object(f));
+}
+
+pure function int_at(v: Json, name: String, fallback: Int) -> Int {
+    match json_at(v, name) {
+        None => { return fallback; }
+        Some(x) => { match json_as_int(x) { None => { return fallback; } Some(n) => { return n; } } }
+    }
+}
+
+function from_text(text: String) -> Model {
+    match json_parse(text) {
+        Error(e) => { return Model { dark: false, chosen: 2, seats: 3 }; }
+        Ok(v) => {
+            let mutable dark: Bool = false;
+            match json_at(v, "dark") {
+                None => { }
+                Some(x) => { match json_as_truth(x) { None => { } Some(b) => { dark = b; } } }
+            }
+            return Model { dark: dark, chosen: int_at(v, "chosen", 2), seats: int_at(v, "seats", 3) };
+        }
+    }
+}
+===
+
+:props: model: Model
+:!props:
+
+:div: class={{ shell(model) }}
+    :main: class="min-h-screen bg-slate-50 px-4 py-10 text-slate-900 dark:bg-slate-900 dark:text-slate-100 sm:px-8"
+        :div: class="mx-auto max-w-5xl"
+            :header: class="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
+                :div:
+                    :h1: class="text-3xl font-bold tracking-tight" child="Pick a plan" :!h1:
+                    :p: class="mt-1 text-slate-500 dark:text-slate-400" child="Tailwind utilities on a star component." :!p:
+                :!div:
+                :button: class="theme rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white dark:bg-white dark:text-slate-900" child={theme_label(model)} on:click=Msg.Theme :!button:
+            :!header:
+
+            :div: class="plans grid grid-cols-1 gap-6 md:grid-cols-3"
+                :for: plan in plans() key to_string(plan.id)
+                    :button: class={{ card(model, plan) }} on:click=Msg.Choose(key)
+                        :span: class="block text-sm font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400" child={plan.name} :!span:
+                        :span: class="mt-2 block text-4xl font-bold" child={"$" + to_string(plan.price)} :!span:
+                        :span: class="mt-3 block text-left text-slate-600 dark:text-slate-300" child={plan.blurb} :!span:
+                    :!button:
+                :!for:
+            :!div:
+
+            :div: class="mt-8 flex flex-col gap-4 rounded-2xl bg-indigo-600 p-6 text-white sm:flex-row sm:items-center sm:justify-between"
+                :p: class="total text-lg font-medium" child={total(model)} :!p:
+                :div: class="flex items-center gap-2"
+                    :button: class="fewer h-10 w-10 rounded-full bg-white/20 text-xl hover:bg-white/30" child="−" on:click=Msg.Fewer :!button:
+                    :button: class="more h-10 w-10 rounded-full bg-white/20 text-xl hover:bg-white/30" child="+" on:click=Msg.More :!button:
+                :!div:
+            :!div:
+        :!div:
+    :!main:
+:!div:

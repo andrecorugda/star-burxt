@@ -124,9 +124,14 @@ function roster(mutable names: [String], mutable reasons: [String]) -> Int touch
 // A component with no `to_text`/`from_text` cannot be mounted on its own — `Badge` is used BY `Page`.
 // They are NAMED rather than skipped, because a gallery that quietly drops five of twenty-one reads as a
 // gallery of everything.
+// **A component that names its own page is shown on that page, not here.** `WithTailwind`, `WithBootstrap`
+// and `WithShoelace` exist to show a UI library loaded from its CDN by the page's own `<head>`; on this
+// carousel's theme, with no library, they would be pictures of unstyled markup. Each says so with a
+// `// page: examples/with-….html` line, and `tools/libraries.mjs` drives those pages in a real browser.
 function mountable(name: String) -> Bool touches files {
     let src: String = file_read("examples/" + name + ".sbmx");
-    return contains(src, "function to_text(") && contains(src, "function from_text(");
+    return contains(src, "function to_text(") && contains(src, "function from_text(")
+        && !contains(src, "\n// page: ");
 }
 
 // `:props:` onward, which is the half a reader is deciding about.

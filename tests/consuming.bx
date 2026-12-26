@@ -57,7 +57,7 @@ use "std/os.bx";
 
 // How many assertions `run_all` makes. **A number the control checks against, not a comment**: see the
 // `--prove-it` summary — a control that breaks two of three is not a control, and only a count can tell.
-const ASSERTIONS: Int = 3;
+const ASSERTIONS: Int = 5;
 
 pure function contains(haystack: String, needle: String) -> Bool {
     return string_find(haystack, needle) >= 0;
@@ -121,6 +121,88 @@ function check(ok: Bool, ok_line: String, fail_line: String) -> Int {
     }
     print("  FAIL  " + fail_line);
     return 1;
+}
+
+
+// ---- a component library, published as a package -----------------------------------------------
+//
+// **The two halves of a component library, as two packages in two directories**, because that is the
+// configuration `docs/not-done.md` said was out of reach for two releases after it was not: on
+// 2026-12-26 the page still read *"needs a compiler newer than any release"*, while `burxt where` had
+// shipped in 1.5.0 and the round trip below passed on the released 1.7.0. The library is a manifest and
+// one component; the consumer names it as a PATH dependency, so this runs with no network and asks the
+// compiler exactly what a git dependency asks — `burxt where` answers both from the manifest.
+pure function card() -> String allocates {
+    return "===style.local\n"
+        + ".card \{ border: 1px solid #ddd; \}\n"
+        + "===\n"
+        + "\n"
+        + ":props: title: String, price: String\n"
+        + ":!props:\n"
+        + "\n"
+        + ":div: class=card\n"
+        + ":strong:\n"
+        + "\{\{ title \}\}\n"
+        + ":!strong:\n"
+        + "\n"
+        + "\{\{ price \}\}\n"
+        + ":!div:\n";
+}
+
+pure function shop() -> String allocates {
+    return "===bx\n"
+        + "use \"std/json.bx\";\n"
+        + "use \"cardlib/Card.sbmx\";\n"
+        + "\n"
+        + "class Model \{ n: Int \}\n"
+        + "enum Msg \{ Bumped \}\n"
+        + "\n"
+        + "pure function update(msg: Msg, m: Model) -> Model \{\n"
+        + "    match msg \{ Bumped => \{ return Model \{ n: m.n + 1 \}; \} \}\n"
+        + "\}\n"
+        + "\n"
+        + "pure function to_text(m: Model) -> String allocates \{\n"
+        + "    let mutable f: [Field] = [];\n"
+        + "    let a: Int = push(f, json_field(\"n\", json_int(m.n)));\n"
+        + "    return json_render(json_object(f));\n"
+        + "\}\n"
+        + "\n"
+        + "function from_text(text: String) -> Model \{\n"
+        + "    return Model \{ n: 0 \};\n"
+        + "\}\n"
+        + "===\n"
+        + "\n"
+        + ":props: model: Model\n"
+        + ":!props:\n"
+        + "\n"
+        + ":Card: title=Tea price=\{\{ to_string(model.n) \}\}\n"
+        + ":!Card:\n"
+        + "\n"
+        + ":button: on:click=Msg.Bumped\n"
+        + "Add one\n"
+        + ":!button:\n";
+}
+
+// **The sentence that went stale, and every spelling of it this repository has used.** Read from the
+// pages a consumer reads, in the same run that measured the round trip, so the measurement and the claim
+// it contradicts cannot be looked at on different days.
+//
+// A phrase list is a search scoped to its spellings, and that is its limit: a NEW sentence saying the
+// same thing in other words passes. What it buys is that the three sentences which said it — two on
+// `not-done.md`, one on `how-do-i.md` — cannot come back, and the control below proves the search finds
+// the one it was written for rather than merely compiling.
+pure function stale_package_claims(page: String) -> [String] allocates {
+    let mutable found: [String] = [];
+    let flat: String = string_replace(page, "\n", " ");
+    let mutable spellings: [String] = [];
+    let a: Int = push(spellings, "newer than any release");
+    let b: Int = push(spellings, "not in a Burxt release");
+    let c: Int = push(spellings, "not in a release yet");
+    let d: Int = push(spellings, "Publishing a component library needs");
+    for s in spellings {
+        if contains(flat, s) { let e: Int = push(found, s); }
+    }
+    return found;
 }
 
 // ---- the wasm module's export list, read out of the module -----------------------------------------
@@ -384,6 +466,82 @@ function run_all(root: String, tmp: String, prove: Bool) -> Int touches commands
             + " which loads and can do nothing, and the only thing that says so is the browser: "
             + clipped(said, 90));
 
+    // ---- a component from a package, on the compiler this runs with -----------------------------
+    //
+    // The library is never written to: a fetched package is a cache keyed by url and tag, so a `.bx`
+    // left beside its source is orphaned the day the tag moves. The generated child belongs in the
+    // CONSUMER's `.star/`, and both halves of that are asserted.
+    //
+    // The injection is the world in which the compiler cannot place the package — the dependency line is
+    // left out of the consumer's manifest, so `burxt where` answers nothing, exactly as it did on a
+    // compiler without the command.
+    let made_lib: Bool = file_make_directory(tmp + "/cardlib");
+    let made_shop: Bool = file_make_directory(tmp + "/shop");
+    let lib_manifest: Int = file_write(tmp + "/cardlib/burxt.package", "name        cardlib\nversion     0.1.0\n");
+    let lib_card: Int = file_write(tmp + "/cardlib/Card.sbmx", card());
+    let mutable manifest: String = "name        shop\nversion     0.1.0\n\ndependency  cardlib  ../cardlib\n";
+    if prove { manifest = "name        shop\nversion     0.1.0\n"; }
+    let shop_manifest: Int = file_write(tmp + "/shop/burxt.package", manifest);
+    let shop_doc: Int = file_write(tmp + "/shop/Shop.sbmx", shop());
+    let in_shop: String = "cd " + file_quote(tmp + "/shop") + " && env -u STAR_GENERATE PATH=" + file_quote(searched);
+    let packaged: Capture = os_capture_status(in_shop + " star-build Shop.sbmx shop out");
+    let shop_names: [String] = wasm_exports(tmp + "/shop/out/shop.wasm");
+    let mutable shop_entry: Bool = false;
+    for name in shop_names {
+        if string_starts_with(name, "bx.shop") { shop_entry = true; }
+    }
+    let child_here: Bool = file_exists(tmp + "/shop/.star/cardlib/Card.bx");
+    // **And its styles reach the page.** The parent's stylesheet imports each child's, and for a
+    // packaged child that import named `./Card.css` — a file that is not there — so the library's CSS
+    // never loaded while every build said it had succeeded. The import is followed, not merely found.
+    let mutable styled: Bool = false;
+    match file_read_maybe(tmp + "/shop/Shop.css") {
+        None => { }
+        Some(sheet) => {
+            let open: Int = string_find(sheet, "@import \"");
+            if open >= 0 {
+                let from: Int = open + 9;
+                let close: Int = string_find_from(sheet, "\"", from);
+                if close > from {
+                    styled = file_exists(tmp + "/shop/" + substring(sheet, from, close - from));
+                }
+            }
+        }
+    }
+    let child_there: Bool = file_exists(tmp + "/cardlib/Card.bx");
+    failures += check(shop_entry && child_here && !child_there && styled,
+        "a component from a package builds: `use \"cardlib/Card.sbmx\"` resolved through the manifest,"
+            + " generated into the consumer's .star/ with its stylesheet imported, the package untouched",
+        "a component from a package did not build (wasm entry " + to_string(shop_entry)
+            + ", .star/cardlib/Card.bx " + to_string(child_here) + ", written into the package "
+            + to_string(child_there) + ", its stylesheet imported " + to_string(styled) + "): "
+            + clipped(packaged.errors + packaged.output, 160));
+
+    // ---- and the pages do not say it cannot ------------------------------------------------------
+    //
+    // The injection is the paragraph that stood on `not-done.md` until 2026-12-26, appended to what was
+    // read — the page itself is not this file's to edit, and the search must see the real page text
+    // with the real sentence in it, wrapped the way the source wraps it.
+    let mutable stale: [String] = [];
+    let mutable pages: [String] = [];
+    let p1: Int = push(pages, "docs/not-done.md");
+    let p2: Int = push(pages, "docs/how-do-i.md");
+    let p3: Int = push(pages, "README.md");
+    for page in pages {
+        let mutable text: String = file_read(root + "/" + page);
+        if prove && page == "docs/not-done.md" {
+            text = text + "\n**Publishing a component library needs a compiler newer than any release.** star's side\nis built.\n";
+        }
+        let claims: [String] = stale_package_claims(text);
+        for claim in claims {
+            let s: Int = push(stale, page + " says \"" + claim + "\"");
+        }
+    }
+    failures += check(len(stale) == 0,
+        "no page says a component library needs an unreleased compiler",
+        "a page says a component library cannot be used on a release, and the round trip above is"
+            + " the evidence it can: " + string_join(stale, "; "));
+
     return failures;
 }
 
@@ -426,11 +584,12 @@ match os_cwd() {
                     // which is satisfied by a control that breaks the first assertion and misses the
                     // other two — and a control that cannot break an assertion is the one thing that
                     // makes that assertion unfalsifiable while the suite reports a working control.
-                    // Three injections, three expected failures, counted.
+                    // One injection per assertion, and every one of them counted.
                     if failures == ASSERTIONS {
                         print("the control failed as it must — a consumer who cannot build, a truncated"
-                            + " artefact left where output belongs, and a document that cannot work"
-                            + " built anyway are all three caught");
+                            + " artefact left where output belongs, a document that cannot work"
+                            + " built anyway, a package the compiler cannot place, and a page"
+                            + " saying packages need an unreleased compiler are all five caught");
                         exit(0);
                     }
                     if failures > 0 {

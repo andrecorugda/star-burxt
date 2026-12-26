@@ -59,7 +59,7 @@ A project is a folder with a file called `burxt.package` in it:
 name        my-app
 version     0.1.0
 
-dependency  star  https://github.com/andrecorugda/star-burxt  v0.3.0
+dependency  star  https://github.com/andrecorugda/star-burxt  v0.4.0
 dependency  bmx   https://github.com/andrecorugda/bmx         burxt-0.12.1
 ```
 
@@ -90,11 +90,16 @@ teammate's build match yours.
 They are Burxt programs, and you build them once:
 
 ```sh
-git clone https://github.com/andrecorugda/star-burxt && cd star-burxt
+git clone --branch v0.4.0 https://github.com/andrecorugda/star-burxt && cd star-burxt
+burxt fetch
 burxt build examples/generate.bx -o star-generate
 burxt build examples/check.bx    -o star-check
 burxt build examples/build.bx    -o star-build
 ```
+
+`burxt fetch` gets BMX into the checkout, because the commands read your documents with it. Without
+it the first build stops with ``needs the dependency `bmx`, and it has not been fetched`` — this page
+left that line out until a fresh clone was built from it exactly as written.
 
 | the command | what it is for |
 |---|---|

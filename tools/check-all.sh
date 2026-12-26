@@ -105,6 +105,8 @@ ran=$((ran + 1))
 run "the site is Liquid-safe"        ./star-liquid
 run "the guarantees"                 ./star-guarantees
 run "every documented example"       ./star-docs
+run "every guide runs as written" bash -c '
+  ./star-guides && ./star-guides --prove-it'
 run "the highlighter"                node tools/paints.mjs
 run "the editor configuration"       node editors/vscode/config.mjs
 run "the language server speaks the protocol" bash -c '

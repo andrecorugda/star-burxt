@@ -17,6 +17,8 @@ landing: true
 <p class="lp-lede">A <code>.sbmx</code> file becomes a component that renders, responds to clicks, holds state, fetches and routes. And it is checked, buttons included, before the page exists.</p>
 <p class="lp-cta"><a class="lp-btn lp-fire" href="#play">Play: catch the broken button</a> <a class="lp-btn lp-ghost" href="{{ site.baseurl }}/guide/01-your-first-component.html">Your first component</a></p>
 <p class="lp-note">Free and open source · no JavaScript to write · built on Burxt and BMX</p>
+<p class="lp-note">Coming from Svelte or Vue? <a href="{{ site.baseurl }}/guides/your-first-component.html">Your first star component</a>, from an empty folder to the browser.</p>
+<p class="lp-note">Works with the UI libraries you already use — Tailwind, Bootstrap, Shoelace and any web component. <a href="{{ site.baseurl }}/guides/ui-libraries.html">How</a></p>
 </div>
 
 <div class="lp-band" id="play">
@@ -233,6 +235,10 @@ You do not have to know why this works to use it. If you would like to,
 ## Where to go
 
 - **[Your first component](guide/01-your-first-component.html)** — start here, it takes ten minutes
+- **[Your first star component](guides/your-first-component.html)** — the fast road, for anyone who
+  has written a Svelte or Vue component: an empty folder to a running app, a child component, a UI library
+- **[Using a UI library](guides/ui-libraries.html)** — Tailwind, Bootstrap, Shoelace, and component
+  libraries installed as packages
 - **[Set up](install.html)** — what to install before chapter one
 - **[How do I…?](how-do-i.html)** — short answers to common tasks
 - **[When it says no](refusals.html)** — every refusal, and what to write instead

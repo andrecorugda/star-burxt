@@ -1,0 +1,17 @@
+// CLAIM: UI libraries: what a web component can ask for that star cannot give it yet
+// HOLDS: refused
+// REFUSED-BECAUSE: is not an event this host can wire
+// WHY: the edge that a document can state is the plain lowercase custom event on an ORDINARY element —
+//      Material Web's `closed`, bubbling to a wrapping `div`. On the `md-dialog` itself it is accepted;
+//      here it cannot be told from a misspelled DOM event, so it is refused. The other edges on that
+//      list (a property that is not text, calling a method, a non-composed event) have no spelling in
+//      a document at all, which is the claim: there is nothing to write. If this probe starts being
+//      accepted, the page should say how star tells a custom event from a typo now.
+:props: n: Int
+:!props:
+
+:div: on:closed=n + 1
+:md-dialog: open
+x
+:!md-dialog:
+:!div:

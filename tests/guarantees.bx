@@ -74,6 +74,22 @@ const SAYS_TEXTAREA_LEAD: String = "[html_text(\"\\n\"), html_text(model.text)]"
 const SAYS_LIMIT_ATTR: String = "html_attr(\"data-star-max-bytes\", \"65536\")";
 const SAYS_UPLOAD: String = "Upload(Int, StarMethod, String, Int)";
 
+// ---- UI libraries: custom elements and the events they fire ---------------------------------------
+const DOC_CUSTOM: String = "===bx\nclass Model \{ name: String, busy: Bool, open: Bool, tags: [String] \}\nenum Msg \{ Named(String), Go, Shut \}\npure function update(msg: Msg, m: Model) -> Model \{ return m; \}\n===\n\n:props: model: Model\n:!props:\n\n:sl-card:\n# A heading\n:for: t in model.tags\n:sl-tag: child=\{t\} :!sl-tag:\n:!for:\n:sl-input: label=Name value=\{\{ model.name \}\} clearable on:sl-input=Msg.Named(value)\n:!sl-input:\n:sl-button: variant=primary ?loading=\{\{ model.busy \}\} on:click=Msg.Go\nSave\n:!sl-button:\n:sl-dialog: open=\{\{ model.open \}\} on:sl-after-hide=Msg.Shut\n:sl-button: slot=footer child=Close :!sl-button:\n:!sl-dialog:\n:ion-input: on:ionChange=Msg.Named(value)\n:!ion-input:\n:!sl-card:\n";
+const SAYS_CUSTOM_TEXT: String = "[html_text(\"Save\")]";
+const SAYS_CUSTOM_PARAGRAPH: String = "html_element(\"p\", [], [html_text(\"Save\")])";
+const SAYS_CUSTOM_VALUE: String = "html_attr(\"value\", (model.name))";
+const SAYS_CUSTOM_FLAG: String = "if model.busy \{ let";
+const SAYS_CUSTOM_BARE: String = "html_attr(\"clearable\", \"\")";
+const DOC_CUSTOM_IN_P: String = ":props: n: Int\n:!props:\n\n:p:\n:sl-badge: pill child=new :!sl-badge:\n:!p:\n\n:button: on:click=n + 1\n:sl-icon: name=gear\n:!sl-icon:\n:!button:\n";
+const DOC_RESERVED: String = ":props: n: Int\n:!props:\n\n:font-face:\nx\n:!font-face:\n";
+const DOC_UPPER_CUSTOM: String = ":props: n: Int\n:!props:\n\n:sl-Button:\nx\n:!sl-Button:\n";
+const DOC_MISSPELLED: String = "===bx\nuse \"./Badge.sbmx\";\nclass Model \{ unread: Int \}\npure function update(msg: Int, m: Model) -> Model \{ return m; \}\n===\n\n:props: model: Model\n:!props:\n\n:Badeg: amount=\{\{ model.unread \}\} tone=unread\n:!Badeg:\n";
+const DOC_TYPO_EVENT: String = ":props: n: Int\n:!props:\n\n:button: on:clik=n + 1\nx\n:!button:\n";
+const DOC_BUBBLED_EVENT: String = ":props: n: Int\n:!props:\n\n:div: on:sl-change=n + 1\nx\n:!div:\n";
+const DOC_UPPER_BARE: String = ":props: n: Int\n:!props:\n\n:sl-button: variant=primary Save\n:!sl-button:\n";
+const DOC_FLAG_NO_CONDITION: String = ":props: n: Int\n:!props:\n\n:sl-button: ?loading=yes\nx\n:!sl-button:\n";
+
 pure function contains(haystack: String, needle: String) -> Bool {
     return string_find(haystack, needle) >= 0;
 }
@@ -548,7 +564,9 @@ match file_temp_directory("star-guarantees") {
             exit(1);
         }
         let mutable tally: Tally = Tally { ran: 0 };
-        let broken: Int = run_all(dir, tally);
+        let broken_core: Int = run_all(dir, tally);
+        let broken_libraries: Int = run_libraries(dir, tally);
+        let broken: Int = broken_core + broken_libraries;
         if broken > 0 {
             print("");
             print(to_string(broken) + " of " + to_string(tally.ran) + " guarantee(s) broken");
@@ -1322,5 +1340,72 @@ function run_all(dir: String, mutable tally: Tally) -> Int touches files, comman
     broken += check(tally, "an attribute after `on:` still gets the ordering advice, which does work",
         contains(ordered, "STAR-E022") && contains(ordered, "BEFORE the `on:` binding"), ordered);
 
+    return broken;
+}
+
+
+// ---- what other front-end frameworks can use, star can use ---------------------------------------
+//
+// **A web component's names are its own, so star declares them by RULE rather than by list**: a custom
+// element is a lowercase name with a hyphen that SVG and MathML did not take first, and its events are
+// whatever it dispatches. Each refusal below is a case that must STAY refused under that rule — a typo
+// of a DOM event, a capitalised component nobody imported — because accepting everything is not the
+// same as accepting what is valid. The accepting case runs first, as everywhere here.
+function run_libraries(dir: String, mutable tally: Tally) -> Int touches files, commands, input {
+    let mutable broken: Int = 0;
+    let custom: Capture = generated(dir, DOC_CUSTOM);
+    let custom_says: String = compiled(dir, DOC_CUSTOM);
+    broken += check(tally, "custom elements are accepted: a card holding a heading, a `:for:`, an input, a button and a dialog compiles",
+        custom.code == 0 && contains(custom_says, "no errors"), said(custom) + custom_says);
+    broken += check(tally, "a custom element's text is its content, not a `<p>` inside its label",
+        contains(custom.output, SAYS_CUSTOM_TEXT) && !contains(custom.output, SAYS_CUSTOM_PARAGRAPH), custom.output);
+    broken += check(tally, "an attribute value with `\{\{ \}\}` interpolates on a custom element",
+        contains(custom.output, SAYS_CUSTOM_VALUE), custom.output);
+    broken += check(tally, "a bare lowercase attribute is a custom element's own boolean",
+        contains(custom.output, SAYS_CUSTOM_BARE), custom.output);
+    broken += check(tally, "`?loading=\{\{ … \}\}` decides whether the attribute is there at all",
+        contains(custom.output, SAYS_CUSTOM_FLAG), custom.output);
+    broken += check(tally, "an event name is passed through exactly: `sl-after-hide`",
+        contains(custom.output, "html_attr(\"data-star-on\", \"sl-after-hide\")"), custom.output);
+    broken += check(tally, "an event name is passed through exactly, case and all: `ionChange`",
+        contains(custom.output, "html_attr(\"data-star-on\", \"ionChange\")"), custom.output);
+
+    let in_p: Capture = generated(dir, DOC_CUSTOM_IN_P);
+    broken += check(tally, "a custom element is phrasing content: it may sit in a `<p>` and a `<button>`",
+        in_p.code == 0, said(in_p));
+
+    let reserved: Capture = generated(dir, DOC_RESERVED);
+    broken += check(tally, "a reserved name (`font-face`) is refused, and says why",
+        contains(said(reserved), "STAR-E001") && contains(said(reserved), "reserved by the HTML standard"),
+        said(reserved));
+    let upper: Capture = generated(dir, DOC_UPPER_CUSTOM);
+    broken += check(tally, "an uppercase custom element name is refused, with the lowercase spelling",
+        contains(said(upper), "STAR-E001") && contains(said(upper), "`:sl-button:`"), said(upper));
+    let wrote_badge: Int = file_write(dir + "/Badge.sbmx", BADGE_SOURCE);
+    let misspelled: Capture = generated(dir, DOC_MISSPELLED);
+    broken += check(tally, "a capitalised misspelled component is still refused, naming the one imported",
+        contains(said(misspelled), "STAR-E001") && contains(said(misspelled), "Did you mean `Badge`"),
+        said(misspelled));
+
+    let typo: Capture = generated(dir, DOC_TYPO_EVENT);
+    broken += check(tally, "a typo of a DOM event on a built-in element is still refused (`on:clik`)",
+        contains(said(typo), "STAR-E002") && contains(said(typo), "on:clik"), said(typo));
+    let bubbled: Capture = generated(dir, DOC_BUBBLED_EVENT);
+    broken += check(tally, "a visibly custom event on a wrapper is accepted (`on:sl-change` on a `div`)",
+        bubbled.code == 0, said(bubbled));
+    let upper_bare: Capture = generated(dir, DOC_UPPER_BARE);
+    broken += check(tally, "text written by mistake in a custom element's head (`Save`) is still refused",
+        contains(said(upper_bare), "STAR-E026"), said(upper_bare));
+    let no_condition: Capture = generated(dir, DOC_FLAG_NO_CONDITION);
+    broken += check(tally, "`?loading=` without a condition is refused, and shows one",
+        contains(said(no_condition), "STAR-E030") && contains(said(no_condition), "model.busy"),
+        said(no_condition));
+
+    // The example app itself, generated AND compiled.
+    let shoelace: String = file_read("examples/WithShoelace.sbmx");
+    let shoelace_run: Capture = generated(dir, shoelace);
+    let shoelace_says: String = compiled(dir, shoelace);
+    broken += check(tally, "examples/WithShoelace.sbmx — Shoelace's input, rating, switch, badge and dialog — compiles",
+        shoelace_run.code == 0 && contains(shoelace_says, "no errors"), said(shoelace_run) + shoelace_says);
     return broken;
 }

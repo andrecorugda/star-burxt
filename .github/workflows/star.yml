@@ -496,6 +496,29 @@ jobs:
           node tools/clicks.mjs /tmp/build/tally.wasm
           node tools/clicks.mjs --prove-it /tmp/build/tally.wasm
 
+      # **A web component's events, at the wire.** star accepts any event a custom element fires, so the
+      # driver listens for exactly the names the page declares and picks `value` in a documented order.
+      # Its control mounts the same wasm with the v0.3.0 driver, which listened for no `sl-input` at all.
+      - name: A web component's events reach the model
+        run: |
+          set -eux
+          ./star-build examples/WithShoelace.sbmx shoelace /tmp/build
+          node tools/listens.mjs /tmp/build/shoelace.wasm
+          node tools/listens.mjs --prove-it /tmp/build/shoelace.wasm
+
+      # **Tailwind, Bootstrap and Shoelace from their CDNs, on three star apps, in real Chrome.** This one
+      # NEEDS THE NETWORK — each page loads its library exactly as `examples/with-*.html` says — and a run
+      # without it fails at the first library, naming it. Its control serves the v0.3.0 reconciler, which
+      # closed an `sl-details` the person had opened on the next keystroke anywhere on the page.
+      - name: UI libraries run on star apps
+        run: |
+          set -eux
+          ./star-build examples/WithTailwind.sbmx tailwind /tmp/build
+          ./star-build examples/WithBootstrap.sbmx bootstrap /tmp/build
+          ./star-build examples/WithShoelace.sbmx shoelace /tmp/build
+          node tools/libraries.mjs /tmp/build
+          node tools/libraries.mjs --prove-it /tmp/build
+
       # **What a SERVER receives, at a real HTTP server rather than a stub.** `drive-feed.mjs` fakes
       # the browser with `globalThis.fetch = (url) => …` — one parameter, so the options object
       # carrying method, body and headers goes on the floor. Commands have been tested since they
@@ -548,3 +571,14 @@ jobs:
           set -eux
           burxt build tools/docs.bx -o star-docs
           ./star-docs
+
+      # **A tutorial is a script, so it is run as one.** `star-docs` checks each fence alone, which is
+      # right for a page of fragments and refuses a guide whose step 9 imports the file step 9 wrote. This
+      # writes each guide's files and runs its commands in order, comparing the output the page shows. No
+      # network: the guide's `git clone` becomes a copy of this checkout, `.burxt/` included.
+      - name: Every guide runs as written
+        run: |
+          set -eux
+          burxt build tools/guides.bx -o star-guides
+          ./star-guides
+          ./star-guides --prove-it

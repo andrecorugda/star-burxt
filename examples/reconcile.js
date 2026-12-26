@@ -71,7 +71,7 @@ function patchChildren(oldParent, newParent) {
   // Surplus old nodes go; surplus new ones arrive. Removing from the end keeps
   // the live NodeList indices stable while we walk it.
   while (oldKids.length > newKids.length) oldParent.removeChild(oldKids[oldKids.length - 1]);
-  for (let i = shared; i < newKids.length; i++) oldParent.appendChild(newKids[i].cloneNode(true));
+  for (let i = shared; i < newKids.length; i++) oldParent.appendChild(adopted(newKids[i]));
 }
 
 // The keys a parent's element children carry, in order.
@@ -119,13 +119,31 @@ export function alignKeys(oldParent, newParent) {
   }
 }
 
+// The attribute names the view last wrote on each custom element. Weak, so a node that leaves the
+// page takes its record with it.
+const written = new WeakMap();
+
+// A copy of a node from the new markup, ready to go into the page — with every custom element in it
+// recorded as carrying exactly the attributes the view wrote, so the first paint that drops one (a
+// dialog's `open`, when the model closes it) removes it. Without the record that removal was skipped:
+// nothing could tell the view's `open` from one the component set itself.
+function adopted(node) {
+  const copy = node.cloneNode(true);
+  if (copy.nodeType !== 1) return copy;
+  const all = [copy, ...(copy.querySelectorAll ? copy.querySelectorAll('*') : [])];
+  for (const el of all) {
+    if (el.tagName && el.tagName.includes('-')) written.set(el, new Set(Array.from(el.attributes, (a) => a.name)));
+  }
+  return copy;
+}
+
 export function patchNode(oldNode, newNode) {
   // A different kind of node, or a different tag, cannot be updated into the
   // other — replace it and accept that its identity is gone. That is the honest
   // case; the point of the rest is that it is the rare one.
   if (oldNode.nodeType !== newNode.nodeType ||
       (oldNode.nodeType === 1 && oldNode.tagName !== newNode.tagName)) {
-    oldNode.parentNode.replaceChild(newNode.cloneNode(true), oldNode);
+    oldNode.parentNode.replaceChild(adopted(newNode), oldNode);
     return;
   }
 
@@ -142,9 +160,21 @@ export function patchNode(oldNode, newNode) {
   for (const attr of newNode.attributes) {
     if (oldNode.getAttribute(attr.name) !== attr.value) oldNode.setAttribute(attr.name, attr.value);
   }
+  // **A custom element writes attributes on ITSELF, and those are not the view's to take away.**
+  // Shoelace reflects `checked` and `open` back onto the host and marks validity with
+  // `data-user-invalid`; Material sets its own; a `<details>`-like component sets `open` when clicked.
+  // Removing every attribute the new markup lacks fought each of them on every paint. So on a custom
+  // element (a tag with a hyphen) an attribute is removed only if the VIEW wrote it last time and does
+  // not now — the names the view wrote are remembered per node. A node the reconciler has not patched
+  // before has no record, and loses nothing.
+  const custom = oldNode.tagName.includes('-');
+  const wrote = custom ? written.get(oldNode) : null;
   for (const attr of Array.from(oldNode.attributes)) {
-    if (!newNode.hasAttribute(attr.name)) oldNode.removeAttribute(attr.name);
+    if (newNode.hasAttribute(attr.name)) continue;
+    if (custom && !(wrote && wrote.has(attr.name))) continue;
+    oldNode.removeAttribute(attr.name);
   }
+  if (custom) written.set(oldNode, new Set(Array.from(newNode.attributes, (a) => a.name)));
 
   // **A form control's value is state the DOM holds, not markup.** The rendered
   // HTML for `<input>` has no `value` attribute unless the view wrote one, and

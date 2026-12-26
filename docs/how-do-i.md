@@ -281,7 +281,7 @@ section:
 name        my-app
 version     0.1.0
 
-dependency  star   https://github.com/andrecorugda/star-burxt  v0.3.0
+dependency  star   https://github.com/andrecorugda/star-burxt  v0.4.0
 dependency  bmx    https://github.com/andrecorugda/bmx         burxt-0.12.1
 dependency  mylib  https://github.com/someone/mylib            v1.0.0
 ```
@@ -312,17 +312,19 @@ directory is a cache keyed by the dependency's url and tag, so anything written 
 the day you bump the version. Add `.star/` to your `.gitignore`; it is build output, like the `.bx`
 beside a local `.sbmx`.
 
-> **This one needs a compiler that lists `burxt where` in its usage.** star finds the package by asking
-> that command, because where a dependency sits on disk is derived from its source and is not something
-> star may guess. Run `burxt` with no arguments to see whether yours has it — no version number here,
-> because it is not in a release yet and a number written before the tag exists is a number that will be
-> wrong.
+> **This one needs Burxt 1.5.0 or newer**, the first release with `burxt where`. star finds the package
+> by asking that command, because where a dependency sits on disk is derived from its source and is not
+> something star may guess. Every release since has it, including the 1.7.0 this site is tested with:
+> `tests/consuming.bx` builds a component library and a consumer as two packages on every CI run.
 >
-> Without it, a package-qualified import is read as a path and refused, and star says which of the two
-> things went wrong rather than making you guess: *"names a package, and this `burxt` cannot resolve one
-> — its usage does not list `burxt where`"* for an old compiler, and the compiler's own *"`nosuch` is not
-> a dependency of `my-app`"* when the name is simply undeclared. Those need opposite fixes. The
-> Burxt-library half above has no such requirement.
+> On an older compiler a package-qualified import is read as a path and refused, and star says which
+> of two things went wrong rather than making you guess: *"names a package, and this `burxt` cannot
+> resolve one — its usage does not list `burxt where`"* for an old compiler, and the compiler's own
+> *"`cardlib` is not a dependency of `my-app`"* when the name is simply undeclared. Those need opposite
+> fixes. The Burxt-library half above has no such requirement.
+>
+> The whole walk, from an empty library to a consumer that builds it, is in
+> [Using a UI library](guides/ui-libraries.html#your-own-component-library).
 
 ## …see what my document turned into?
 
@@ -715,44 +717,141 @@ never call `load`, so the linker drops it, its string data and the network impor
 a password inside `load` is present in the wasm object file and absent from the linked module. It is
 checked on every push, with a control that proves the check can find things.
 
-## …use Tailwind, Bootstrap or Ant Design?
+## …use a UI library (Tailwind, Bootstrap, web components)?
 
-You just use them. **star never reads a class name** — `class=` is an attribute, its value is a string,
-and nothing in the framework inspects it. There is no plugin, no config, and nothing to integrate:
+You use it the way its own documentation says: **put its tags in your page's `<head>`, and write its
+classes and elements in your document.** star does not keep a list of libraries, and nothing has to be
+installed into star. Your page's HTML is yours — star never writes it or rewrites it — so a stylesheet
+or a script you add there stays exactly as you wrote it. **[Using a UI library](guides/ui-libraries.html)**
+builds a complete app with each of Tailwind, Bootstrap and Shoelace; this is the short version.
 
-```sbmx
-:button: class="px-4 py-2 rounded-lg bg-indigo-600 text-white" child=Save on:click=Msg.Save :!button:
+Three working apps, each a page you can open: `examples/WithTailwind.sbmx`, `WithBootstrap.sbmx` and
+`WithShoelace.sbmx`, with their pages beside them (`examples/with-tailwind.html` and so on).
+
+### Tailwind
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js"
+        integrity="sha384-t+qLIxS5zM/KF99/doWY+dxTsavdvgayaZt8A9ntLsUjEkiXzYl5M3Ij8zVFPL9j"
+        crossorigin="anonymous"></script>
+<style type="text/tailwindcss">
+  @custom-variant dark (&:where(.dark, .dark *));
+</style>
 ```
 
-A head is one line, so a long list of utilities is a long line. That is the honest cost of the utility
-style and it is the same in JSX.
-
-**One rule, and it is the one that bites:** more than one class means **quotes**.
-
-Right:
-
 ```sbmx
-:div: class="card shadow-sm p-4" child=x :!div:
+:div: class={{ theme(model) }}
+    :main: class="min-h-screen bg-slate-50 p-8 dark:bg-slate-900 dark:text-slate-100"
+        :div: class="grid grid-cols-1 gap-6 md:grid-cols-3"
+            :button: class="rounded-2xl border p-6 hover:border-indigo-300" child=Team on:click=Msg.Choose :!button:
+        :!div:
+    :!main:
+:!div:
 ```
 
-Refused:
+`theme(model)` returns `"dark"` or `""`, so dark mode is part of your state; the `<style>` line tells
+Tailwind to follow that class rather than the operating system. The browser build is for trying things
+out — for production, build a stylesheet with the Tailwind CLI over your `.sbmx` files and link it like
+any other.
 
-```sbmx
-:div: class=card shadow-sm p-4 child=x :!div:
+### Bootstrap
+
+```html
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css"
+      integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX"
+      crossorigin="anonymous">
 ```
 
-> STAR-E026 `shadow-sm` has no value, so it stands for a boolean attribute
+```sbmx
+:div: class="row g-4"
+    :div: class=col-md-7
+        :input: type=email class={{ email_class(model) }} value={{ model.email }} on:input=Msg.Email(value) :!input:
+        :button: class="btn btn-primary" disabled={{ !valid(model) }} child="Start trial" on:click=Msg.Send :!button:
+    :!div:
+:!div:
+```
 
-An unquoted value ends at the first space, so the unquoted form is one class plus two boolean attributes.
-That used to happen silently and the extra classes were simply lost; it is refused by name now, which
-matters most for utility CSS, where four classes on an element is ordinary.
+`email_class` returns `form-control is-valid` or `form-control is-invalid`, so Bootstrap's validation
+colours follow your model. Use Bootstrap's **CSS**: its JavaScript plugins (modal, dropdown, collapse)
+open things by adding classes to elements, and the next paint puts back the classes your view wrote.
+Show a modal or an alert from your model instead — `:if: model.open`, or a class your view computes.
 
-Whether the framework's stylesheet arrives from a CDN, a build step or your own file is your page's
-business — the same as it would be in any other project. `examples/theme.css` is what this repository's
-own examples use, and it is nothing more than a stylesheet: tokens, dark mode, and a few component
-classes. Swap it for Tailwind's output and every component keeps working, because the split between *what
-makes this component itself* (`===style.local`, scoped by star) and *what the page decides* (type, colour,
-spacing) is the same split those frameworks already make.
+### Web components — Shoelace, Material Web, Ionic, your own
+
+```html
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.20.1/cdn/themes/light.css"
+      integrity="sha384-VNjXcWTFgkXi1VXtuRlXBLNB44AvISAfti9WbOPCBCiNPnUpJ6dHx1Y3XmTii9pB"
+      crossorigin="anonymous">
+<script type="module" src="https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.20.1/cdn/shoelace-autoloader.js"
+        integrity="sha384-of8LXlkyMCAT14b4mQEBHRclQhowQAA+z328bANMFZBR6em9yjBEmyaeq59nXe/x"
+        crossorigin="anonymous"></script>
+```
+
+```sbmx
+:sl-input: label="Your name" value={{ model.name }} clearable on:sl-input=Msg.Named(value) :!sl-input:
+:sl-rating: value={{ to_string(model.rating) }} on:sl-change=Msg.Rated(value) :!sl-rating:
+:sl-button: variant=primary ?loading={{ model.saving }} on:click=Msg.Save
+Save
+:!sl-button:
+:sl-dialog: label=Saved open={{ model.open }} on:sl-after-hide=Msg.Closed
+    :p: child="Your profile is saved." :!p:
+    :sl-button: slot=footer on:click=Msg.Close
+    Close
+    :!sl-button:
+:!sl-dialog:
+```
+
+What you can write:
+
+| | |
+|---|---|
+| **any custom element** | a lowercase name with a hyphen — `sl-button`, `md-filled-button`, `ion-input`, `my-chart` — which is the HTML standard's own rule. A capitalised name is still a star component, so the two never collide |
+| **any attribute** | `variant=primary`, `slot=footer`, `value={{ model.name }}` — passed through as written |
+| **its own booleans** | a bare lowercase name, `clearable` or `pill`, is there; `?loading={{ model.saving }}` is there only while the condition is true. HTML's own booleans (`open`, `checked`, `disabled`) already work that way with plain `{{ }}` |
+| **children and slots** | text becomes its content (`Save` above, not a paragraph); headings, lists, `:for:` and `:if:` go inside as written; `slot=` places a child |
+| **its events** | `on:sl-change`, `on:ionChange`, `on:opened` — the name exactly as the component dispatches it |
+
+**What `value` is**, for a custom element's event — the first of these that is there:
+
+1. `event.detail.checked`, when it is true or false
+2. `event.detail.value`
+3. the element's `checked`, when it is true or false — a switch or checkbox
+4. the element's `value`
+5. `event.detail` itself, when it is text, a number or true/false
+6. otherwise empty
+
+A number arrives as its digits (`string_to_int(value, 0)`), true and false as `"true"` and `"false"`,
+and a list or object as JSON text.
+
+On a custom element any event name is allowed, because the component decides what it fires. On an
+ordinary element, a name with a `-`, `:`, `.` or a capital letter is allowed too — that is how you catch
+a bubbling `sl-change` on a wrapper — and a plain lowercase name that is not a DOM event, such as
+`on:clik`, is still refused as a typo.
+
+Typing into a component is never overwritten by the next paint, and an attribute the component set on
+itself (Shoelace reflects `open`, `checked` and its validity markers) stays: star only removes attributes
+your view wrote and then stopped writing. The component's shadow DOM is its own; star patches only the
+children you wrote.
+
+**If star renders the page on the server** (a component with `load`), put the same tags in your `head`
+function — it returns markup for the page's `<head>`:
+
+```sbmx
+===bx
+pure function head(m: Model) -> [Html] allocates {
+    let mutable out: [Html] = [];
+    let a: Int = push(out, html_element("link", [html_attr("rel", "stylesheet"),
+        html_attr("href", "https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css")], []));
+    let b: Int = push(out, html_element("script", [html_attr("type", "module"),
+        html_attr("src", "https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.20.1/cdn/shoelace-autoloader.js")], []));
+    return out;
+}
+===
+```
+
+**One rule that bites with utility classes:** more than one class means **quotes**. `class=card shadow-sm`
+is one class and a boolean attribute named `shadow-sm`, and star refuses it (STAR-E026) rather than lose
+the class silently.
 
 ## …use star as the front end of Laravel, Rails or Django?
 

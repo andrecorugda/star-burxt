@@ -176,6 +176,7 @@ burxt build examples/check.bx    -o star-check       # all three layers of probl
 burxt build examples/build.bx    -o star-build       # .sbmx  -> component -> wasm
 burxt build tools/liquid.bx      -o star-liquid
 burxt build tools/docs.bx        -o star-docs
+burxt build tools/guides.bx      -o star-guides
 burxt build tools/languages.bx   -o star-languages
 burxt build tools/refs.bx        -o star-refs
 burxt build tools/showcase.bx    -o star-showcase
@@ -213,6 +214,7 @@ There is no test-name filter. The granular unit is the suite, or one document:
 ./star-check examples/Todos.sbmx           # one component, all three layers
 ./star-guarantees                          # the guarantees (generator accept + refusals)
 ./star-docs                                # every .sbmx on the site, generated AND compiled
+./star-guides                              # every guide in docs/guides/, run as a reader would
 ./star-extension                           # the packaged extension, every install shape
 node tools/paints.mjs                      # the site's syntax colouring
 node editors/vscode/config.mjs             # folding markers and icon geometry

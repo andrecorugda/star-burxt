@@ -223,6 +223,9 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
       `\`===bx\` section — nothing in Burxt holds state between two calls, so the host has to.`);
   }
 
+  // The event names a listener is installed for, so each is installed once.
+  const heard = new Set();
+
   const paint = () => {
     // **Reconciled, not replaced.** `root.innerHTML = html` rebuilds every node, so an input loses
     // its focus and caret on the first keystroke — which makes a form unusable, and makes `on:input`
@@ -230,7 +233,31 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
     // cursor where the person put it.
     if (reconcile) reconcile(root, html);
     else root.innerHTML = html;
+    listenDeclared();
   };
+
+  // **A web component's events, listened for by NAME, and only the names the page declares.** star
+  // accepts any event a custom element fires (`on:sl-change`, `on:ionChange`, `on:opened`), so this
+  // driver cannot list them in advance the way it lists the DOM's. It reads them off the page it was
+  // just handed: every `data-star-on="…"` in the markup is an event some element asked for, and a
+  // listener is installed for each name the first time it appears — on the root, in the CAPTURE phase,
+  // so an event that does not bubble (Material's `opened`) is heard as well as one that does. The
+  // markup is star's own output and the name's spelling is closed (letters, digits, `-`, `_`, `:`,
+  // `.`), so reading it is reading what the generator wrote, not parsing HTML.
+  //
+  // An event dispatched with `composed: false` inside a component's shadow root never reaches the
+  // light DOM at all, so no listener out here can hear it. Every library measured fires its public
+  // events composed.
+  function listenDeclared() {
+    const seen = /data-star-on="([A-Za-z][A-Za-z0-9_:.\-]*)"/g;
+    let m;
+    while ((m = seen.exec(html)) !== null) {
+      // The DOM's own names are installed once, below, in the phase each needs; `track` and `file`
+      // are star's, made of DOM events rather than being one.
+      if (heard.has(m[1]) || WIRED.includes(m[1]) || m[1] === "track" || m[1] === "file") continue;
+      listen(m[1], true);
+    }
+  }
 
   // ---- what an event's VALUE is ----------------------------------------------------------------
   //
@@ -259,8 +286,36 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
       case "transitionend": case "transitionstart":
         return String(ev.propertyName ?? "");
       default:
-        return "";
+        return customValue(ev, el);
     }
+  };
+
+  // **What a custom element's event gives the handler as `value`, in this order** — the first that
+  // is there wins:
+  //
+  //   1. `event.detail.checked`, when it is a boolean          Ionic's checkbox and toggle
+  //   2. `event.detail.value`, when it is there                Ionic's inputs, selects and ranges
+  //   3. the element's `checked`, when it is a boolean          Shoelace's and Material's switches
+  //   4. the element's `value`, when it is there                Shoelace's and Material's fields
+  //   5. `event.detail` itself, when it is text, a number or a boolean
+  //   6. nothing: the empty String                              `sl-show`, `opened`, a button's click
+  //
+  // A value that is not text — a number, a boolean, an array from a multiple select, Ionic's
+  // `{ lower, upper }` range — arrives as JSON text (`4`, `true`, `["a","b"]`), which `from_text`-style
+  // parsing reads. The ELEMENT is the one carrying the `on:`, which is the target as the light DOM sees
+  // it: an event from inside a shadow root is retargeted to its host.
+  const customValue = (ev, el) => {
+    const text = (v) => (typeof v === "string" ? v : JSON.stringify(v) ?? "");
+    const detail = ev.detail;
+    const holds = detail !== null && typeof detail === "object";
+    if (holds && typeof detail.checked === "boolean") return String(detail.checked);
+    if (holds && detail.value !== undefined && detail.value !== null) return text(detail.value);
+    if (el && typeof el.checked === "boolean") return String(el.checked);
+    if (el && el.value !== undefined && el.value !== null) return text(el.value);
+    if (typeof detail === "string" || typeof detail === "number" || typeof detail === "boolean") {
+      return String(detail);
+    }
+    return "";
   };
 
   // **Every event star accepts, and no others.** `star_event_is_wired` refuses an `on:` this driver
@@ -738,7 +793,11 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
   // executable, so there is no inline handler anywhere and nothing bound to a node the reconciler
   // will replace. `pointercancel` is not an event star accepts; it is how `on:track` learns that a
   // drag ended without a `pointerup` — the browser took the pointer for a scroll.
-  for (const kind of [...WIRED, "pointercancel"]) {
+  for (const kind of [...WIRED, "pointercancel"]) listen(kind, CAPTURED.has(kind));
+  listenDeclared();
+
+  function listen(kind, capture) {
+    heard.add(kind);
     root.addEventListener(kind, (ev) => {
       // A file dragged over a button INSIDE a drop zone is still over the zone, so the drag events
       // look for the zone first; everything else answers to the nearest handler, as it always has.
@@ -792,7 +851,7 @@ export async function mount({ wasm, root, initial = "{}", component = "app", rec
       const key = keyed ? keyed.getAttribute("data-star-key") : "";
 
       fire(handler, key, valueOf(kind, ev, el));
-    }, CAPTURED.has(kind));
+    }, capture);
   }
 
   return {

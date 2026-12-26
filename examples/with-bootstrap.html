@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>star-burxt with Bootstrap</title>
+
+<!--
+  examples/WithBootstrap.sbmx, built with: ./star-build examples/WithBootstrap.sbmx bootstrap examples
+
+  The shell is yours: star never writes it and never rewrites it, so a library goes in the <head>
+  exactly as its own documentation says. Pinned to an exact version, with the hash the CDN serves.
+-->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css"
+      integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX"
+      crossorigin="anonymous">
+
+</head>
+<body>
+<div id="root"></div>
+
+<script type="module">
+  import { mount } from './app.js';
+  import { reconcile } from './reconcile.js';
+
+  await mount({
+    wasm: new URL('./bootstrap.wasm', import.meta.url),
+    root: document.getElementById('root'),
+    component: 'bootstrap',
+    reconcile,
+  });
+  document.body.dataset.mounted = 'yes';
+</script>
+</body>
+</html>

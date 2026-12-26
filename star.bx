@@ -1,7 +1,7 @@
 // ============================================================================
 // star.bx — star-burxt: what gives a BMX document life.
 //
-//     dependency  star  https://github.com/andrecorugda/star-burxt  v0.3.0
+//     dependency  star  https://github.com/andrecorugda/star-burxt  v0.4.0
 //     use "star/star.bx";
 //
 // BMX describes where an expression goes. It does not know what `for` means, or
@@ -533,7 +533,197 @@ pure function star_in_set(name: String, set: String) -> Bool {
 
 
 pure function star_is_element(name: String) -> Bool {
-    return star_takes_phrasing(name) || star_is_void(name) || star_takes_flow(name);
+    return star_takes_phrasing(name) || star_is_void(name) || star_takes_flow(name)
+        || star_is_custom_element(name);
+}
+
+// ---- custom elements: declared by the standard's RULE, not by a list --------------------------
+//
+// **A web component is somebody else's element, and star has no business keeping a list of them.**
+// Shoelace, Material Web, Ionic and a team's own design system each define dozens, and a list here
+// would be a gate on which libraries a star app may use — the opposite of what a host is for. BMX's
+// §4a.5 still holds: a host refuses a block name it did not declare. So star DECLARES the whole set,
+// the way the HTML standard does, by the shape of the name ("valid custom element name"):
+//
+//   - it starts with a lowercase ASCII letter
+//   - it contains a hyphen — which is what keeps every custom name off every name HTML will ever add
+//   - it has no uppercase letter
+//   - it is not one of the eight hyphenated names SVG and MathML already took
+//
+// The standard also admits `.` and most non-ASCII letters. star does not, because `html_element`'s
+// own precondition (`html_is_name`) refuses them, and a name the renderer would trap on at run time
+// is better refused here, with the author's offset.
+//
+// **Components and custom elements cannot collide**: a star component is capitalised (`Badge`), and a
+// custom element may not hold an uppercase letter at all. So `:Badeg:` is still a misspelled component
+// and still refused (STAR-E001), and `:sl-button:` is an element.
+pure function star_is_custom_element(name: String) -> Bool {
+    let n: Int = len(name);
+    if n < 3 { return false; }
+    let first: Int = byte_at(name, 0);
+    if first < 97 || first > 122 { return false; }
+    let mutable hyphen: Bool = false;
+    let mutable i: Int = 1;
+    while i < n {
+        let b: Int = byte_at(name, i);
+        let lower: Bool = b >= 97 && b <= 122;
+        let digit: Bool = b >= 48 && b <= 57;
+        if b == 45 { hyphen = true; }
+        if !lower && !digit && b != 45 && b != 95 { return false; }
+        i += 1;
+    }
+    return hyphen && !star_is_reserved_custom_name(name);
+}
+
+// The names the standard reserves because SVG and MathML used them first.
+pure function star_is_reserved_custom_name(name: String) -> Bool {
+    return star_in_set(name,
+        " annotation-xml color-profile font-face font-face-src font-face-uri font-face-format"
+        + " font-face-name missing-glyph ");
+}
+
+// Why a block name is not declared, said as advice. Called only for a name that is neither an element,
+// a construct nor an imported component, so every arm here is a refusal and each one names its fix.
+pure function star_undeclared_advice(name: String, known: [StarKnown]) -> String {
+    if star_is_reserved_custom_name(name) {
+        return " `" + name + "` is reserved by the HTML standard — SVG and MathML used it first — so"
+            + " no custom element may take it. Give your element another name, `my-" + name + "`";
+    }
+    let mutable upper: Bool = false;
+    let mutable hyphen: Bool = false;
+    let mutable i: Int = 0;
+    while i < len(name) {
+        let b: Int = byte_at(name, i);
+        if b >= 65 && b <= 90 { upper = true; }
+        if b == 45 { hyphen = true; }
+        i += 1;
+    }
+    if hyphen && upper {
+        return " A custom element's name has no uppercase letters — HTML lowercases tag names, so the"
+            + " browser would look up a different element than the one you defined. Write it in"
+            + " lowercase, as the library documents it: `:" + star_lowercase(name) + ":`";
+    }
+    let mutable near: String = "";
+    let mutable k: Int = 0;
+    while k < len(known) {
+        if star_within_two(name, known[k].name) { near = known[k].name; }
+        k += 1;
+    }
+    if len(near) > 0 {
+        return " Did you mean `" + near + "`? That is the component this document imports";
+    }
+    let first: Int = byte_at(name, 0);
+    if first >= 65 && first <= 90 {
+        return " A capitalised name is a component, and a component needs a `use \"./" + name
+            + ".sbmx\";` in the `===bx` section";
+    }
+    return " Elements, custom elements (a lowercase name with a hyphen, like `sl-button`),"
+        + " `for`/`if`/`match`/`props` and imported components are declared — a component needs a"
+        + " `use \"./" + name + ".sbmx\";` in the `===bx` section";
+}
+
+pure function star_lowercase(text: String) -> String allocates {
+    let mutable out: String = "";
+    let mutable i: Int = 0;
+    while i < len(text) {
+        let b: Int = byte_at(text, i);
+        if b >= 65 && b <= 90 { out = out + byte_as_string(b + 32); } else { out = out + byte_as_string(b); }
+        i += 1;
+    }
+    return out;
+}
+
+// At most two single-byte edits apart (insert, delete or substitute), which is what a typo is. Not a
+// general edit distance: two names whose lengths differ by more than two cannot be, and are answered
+// without the table.
+pure function star_within_two(a: String, b: String) -> Bool allocates {
+    let la: Int = len(a);
+    let lb: Int = len(b);
+    if la - lb > 2 || lb - la > 2 { return false; }
+    let mutable row: [Int] = [];
+    let mutable j: Int = 0;
+    while j <= lb { let p: Int = push(row, j); j += 1; }
+    let mutable i: Int = 1;
+    while i <= la {
+        let mutable next: [Int] = [];
+        let s: Int = push(next, i);
+        let mutable c: Int = 1;
+        while c <= lb {
+            let mutable cost: Int = 1;
+            if byte_at(a, i - 1) == byte_at(b, c - 1) { cost = 0; }
+            let mutable best: Int = row[c - 1] + cost;
+            if row[c] + 1 < best { best = row[c] + 1; }
+            if next[c - 1] + 1 < best { best = next[c - 1] + 1; }
+            let q: Int = push(next, best);
+            c += 1;
+        }
+        row = next;
+        i += 1;
+    }
+    return row[lb] <= 2;
+}
+
+// ---- events a custom element fires --------------------------------------------------------------
+//
+// **A web component names its own events, so a list cannot hold them.** Shoelace fires `sl-change`,
+// `sl-input`, `sl-show` and `sl-after-hide`; Material Web fires `opened`, `closed` and `cancel` on its
+// dialog; Ionic fires `ionChange`, `ionInput` and `ionModalDidPresent` — camel case, because Ionic
+// dispatches them that way and `addEventListener` matches exactly. So the rule is a SPELLING plus a
+// place:
+//
+//   spelling  an ASCII letter, then letters, digits, `-`, `_`, `:` and `.` — what `addEventListener`
+//             names in every library measured, and nothing that could leave the attribute it rides on
+//   place     on a custom element, any such name — the element defines its vocabulary, not star
+//             elsewhere, only a name that is VISIBLY not a DOM event: it holds a `-`, `:`, `.` or an
+//             uppercase letter. Every DOM event is lowercase letters only, so `on:clik` on a `button`
+//             is still a typo star refuses (STAR-E002), and `on:sl-change` on a `div` wrapping
+//             Shoelace controls is a bubbling event it accepts.
+//
+// The name reaches the page exactly as written, as `data-star-on`, and the driver listens for exactly
+// the names the page declares.
+pure function star_is_event_spelling(name: String) -> Bool {
+    let n: Int = len(name);
+    if n == 0 { return false; }
+    let first: Int = byte_at(name, 0);
+    if !((first >= 97 && first <= 122) || (first >= 65 && first <= 90)) { return false; }
+    let mutable i: Int = 1;
+    while i < n {
+        let b: Int = byte_at(name, i);
+        let letter: Bool = (b >= 97 && b <= 122) || (b >= 65 && b <= 90);
+        let digit: Bool = b >= 48 && b <= 57;
+        if !letter && !digit && b != 45 && b != 95 && b != 58 && b != 46 { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+// Holds something no DOM event name has: a `-`, `:`, `.` or an uppercase letter.
+pure function star_is_visibly_custom_event(name: String) -> Bool {
+    let mutable i: Int = 0;
+    while i < len(name) {
+        let b: Int = byte_at(name, i);
+        if b == 45 || b == 58 || b == 46 || (b >= 65 && b <= 90) { return true; }
+        i += 1;
+    }
+    return false;
+}
+
+// The second half of STAR-E002, for the name that might be a component's event rather than a typo.
+pure function star_custom_event_hint(event: String) -> String {
+    if !star_is_event_spelling(event) {
+        return " An event name is a letter, then letters, digits, `-`, `_`, `:` and `.` — exactly as"
+            + " the element dispatches it.";
+    }
+    if event == "hover" || event == "keypress" || event == "mousemove" { return ""; }
+    return " If a web component fires `" + event + "`, put the `on:` on the component itself"
+        + " (`:my-element: on:" + event + "=…`) — a custom element names its own events.";
+}
+
+pure function star_event_accepted(event: String, element: String) -> Bool {
+    if star_event_is_wired(event) { return true; }
+    if !star_is_event_spelling(event) { return false; }
+    if star_is_custom_element(element) { return true; }
+    return star_is_visibly_custom_event(event);
 }
 
 
@@ -913,11 +1103,10 @@ function star_emit_stmts(source: String, known: [StarKnown], marker: String, blo
                 }
                 if !star_is_element(fenced.name) {
                     return Result.Error("STAR-E001 at " + star_at(source, fenced.offset)
-                        + ": this host does not declare a block named `" + fenced.name
-                        + "`. Elements, `for`/`if`/`match`/`props` and imported components are"
-                        + " declared — a component needs a `use \"./" + fenced.name
-                        + ".sbmx\";` in the `===bx` section");
+                        + ": this host does not declare a block named `" + fenced.name + "`."
+                        + star_undeclared_advice(fenced.name, known));
                 }
+                let custom: Bool = star_is_custom_element(fenced.name);
                 // A void element with a body is refused HERE, with the author's
                 // offset, rather than emitted and left to `html_element`'s `requires`
                 // to catch at run time. Both refuse; only one of them refuses before
@@ -998,7 +1187,7 @@ function star_emit_stmts(source: String, known: [StarKnown], marker: String, blo
                 }
                 let mutable written: String = "";
                 let mutable flag_lines: String = "";
-                match star_attrs_of(star_head_renamed(bare_head, "max-bytes", "data-star-max-bytes")) {
+                match star_attrs_in(star_head_renamed(bare_head, "max-bytes", "data-star-max-bytes"), custom) {
                     Error(e) => {
                         return Result.Error(e + " (at " + star_at(source, fenced.offset) + ")");
                     }
@@ -1010,13 +1199,13 @@ function star_emit_stmts(source: String, known: [StarKnown], marker: String, blo
                     None => { }
                     Some(part) => {
                         let event: String = star_event_name(part);
-                        if !star_event_is_wired(event) {
+                        if !star_event_accepted(event, fenced.name) {
                             // §4a.5: refuse an event we cannot wire, rather than
                             // emit something plausible. The driver installs a
                             // delegated listener per wired event and no others.
                             return Result.Error("STAR-E002 at " + star_at(source, fenced.offset)
                                 + ": `on:" + event + "` is not an event this host can wire."
-                                + star_event_hint(event));
+                                + star_event_hint(event) + star_custom_event_hint(event));
                         }
                         // **A handler inside a `for` is refused, and refusing is the
                         // honest answer rather than a gap.** `dispatch` is a function of
@@ -1161,6 +1350,84 @@ function star_emit_stmts(source: String, known: [StarKnown], marker: String, blo
                         continue;
                     }
                 }
+                // **A custom element's body: its text unwraps, and everything else is kept.**
+                // `:sl-button: variant=primary` with `Save` on the next line has to be
+                // `<sl-button>Save</sl-button>` — a `<p>` inside a button's label slot is a margin
+                // nobody asked for, and the same holds for a badge, a tag, a menu item. But a custom
+                // element is FLOW content to HTML (an autonomous custom element is flow and phrasing
+                // both), so a card or a dialog takes headings, lists, `:for:` rows and `:if:` branches,
+                // and refusing those would be the gatekeeping this host exists not to do. So text runs
+                // become inline content, as they do in a `button`, and every other block goes through
+                // the ordinary emitter — in RUNS, so an `:if:` keeps the `:else:` that follows it.
+                // Write `:p:` for a real paragraph inside a custom element.
+                //
+                // What is reconciled is the LIGHT DOM, which is these children. The element's shadow
+                // DOM is its own and the reconciler never sees it.
+                if custom {
+                    let mutable body: String = "";
+                    let mutable run: [Block] = [];
+                    let mutable runs: Int = 0;
+                    let mutable c: Int = 0;
+                    while c <= len(fenced.children) {
+                        let mutable text_here: Bool = false;
+                        if c < len(fenced.children) {
+                            match fenced.children[c] {
+                                Paragraph(words) => { text_here = true; }
+                                Heading(h) => { }
+                                Quote(q) => { }
+                                List(l) => { }
+                                Code(cd) => { }
+                                Fenced(f) => { }
+                            }
+                        }
+                        if (c == len(fenced.children) || text_here) && len(run) > 0 {
+                            match star_emit_stmts(source, known, marker, run, inner,
+                                                  tag + "_c" + to_string(i) + "_" + to_string(runs),
+                                                  indent, handlers, "", loop_var) {
+                                Error(e) => { return Result.Error(e); }
+                                Ok(stmts) => { body = body + stmts; }
+                            }
+                            runs += 1;
+                            run = [];
+                        }
+                        if c < len(fenced.children) {
+                            if text_here {
+                                match fenced.children[c] {
+                                    Paragraph(words) => {
+                                        match bmx_emit_inline(words.children) {
+                                            Error(e) => { return Result.Error(e); }
+                                            Ok(kids) => {
+                                                let w: String = "w_" + tag + "_" + to_string(i) + "_" + to_string(c);
+                                                body = body + indent + "let " + w + ": [Html] = " + kids + ";\n"
+                                                    + indent + "for " + w + "_x in " + w + " \{ let " + w
+                                                    + "_n: Int = push(" + inner + ", " + w + "_x); \}\n";
+                                            }
+                                        }
+                                    }
+                                    Heading(h) => { }
+                                    Quote(q) => { }
+                                    List(l) => { }
+                                    Code(cd) => { }
+                                    Fenced(f) => { }
+                                }
+                            } else {
+                                let kept: Int = push(run, fenced.children[c]);
+                            }
+                        }
+                        c += 1;
+                    }
+                    if attrs == "[]" { attrs = star_attr_list(key_attr, star_two(written, mark_attr)); }
+                    if len(flag_lines) > 0 {
+                        out = out + star_flag_block(attrs, flag_lines, holder, indent);
+                        attrs = holder;
+                    }
+                    out = out + indent + "let mutable " + inner + ": [Html] = [];\n" + body;
+                    out = out + indent + "let " + label + ": Int = push(" + target
+                        + ", html_element(\"" + fenced.name + "\", " + attrs
+                        + ", " + inner + "));\n";
+                    i += 1;
+                    continue;
+                }
                 if star_takes_phrasing(fenced.name) {
                     let mutable phrasing: String = "";
                     let mutable c: Int = 0;
@@ -1214,7 +1481,7 @@ function star_emit_stmts(source: String, known: [StarKnown], marker: String, blo
                                 // **Is the child PHRASING, not does the child take flow.** Those
                                 // are different questions and this asked the wrong one — see
                                 // `star_is_phrasing`.
-                                if !star_is_phrasing(f.name) {
+                                if !star_is_phrasing(f.name) && !star_is_custom_element(f.name) {
                                     return Result.Error("STAR-E005 at " + star_at(source, f.offset)
                                         + ": `" + fenced.name + "` takes phrasing content, so it"
                                         + " cannot contain a `" + f.name + "` block");
@@ -2393,6 +2660,15 @@ pure function star_trim(text: String) -> String {
 // nothing else. Refuses a value it cannot read rather than dropping it — an attribute that silently
 // does not appear is the failure this whole project keeps finding.
 pure function star_attrs_of(head: String) -> Result<StarAttrs, String> allocates {
+    return star_attrs_in(head, false);
+}
+
+// The same scan, told whether the element is a custom element. Two things change there and nothing
+// else: a bare lowercase name is a boolean attribute (`pill`, `clearable`, `password-toggle` — the
+// element defines its own booleans, and HTML's closed list cannot know them), and that is all. A bare
+// token with an uppercase letter is still refused as text, because no custom element's attribute is
+// spelled `Save`, and that is the one-liner mistake STAR-E026 exists for.
+pure function star_attrs_in(head: String, custom: Bool) -> Result<StarAttrs, String> allocates {
     let mutable out: String = "";
     let mutable flags: String = "";
     let width: Int = len(head);
@@ -2493,6 +2769,25 @@ pure function star_attrs_of(head: String) -> Result<StarAttrs, String> allocates
                 value = star_attr_value(written_value);
             }
         }
+        // **`?name={{ … }}` — present when true, absent when false, for ANY attribute.** HTML's own
+        // booleans already work that way (`checked={{ model.agree }}`), but a web component's booleans
+        // are its own — Shoelace's `loading`, `pill`, `clearable` — and `loading={{ busy }}` must stay a
+        // VALUE, because `loading="false"` is a present attribute and a present boolean is true. So the
+        // decision is spelled out rather than guessed from a list: the `?` is Lit's spelling for the
+        // same thing, which is where most of these components come from.
+        if len(name) > 1 && byte_at(name, 0) == 63 {
+            let flag: String = substring(name, 1, len(name) - 1);
+            if !html_is_name(flag) {
+                return Result.Error("STAR-E020: `" + flag + "` is not an attribute name.");
+            }
+            if valueless || !star_is_interpolated(flagged) {
+                return Result.Error("STAR-E030: `?" + flag + "` decides whether `" + flag + "` is"
+                    + " there at all, so it takes a condition: `?" + flag + "=\{\{ model.busy \}\}`. For an"
+                    + " attribute that is always there, write `" + flag + "` without the `?`");
+            }
+            flags = flags + flag + "\t" + star_trim(star_unwrapped(flagged)) + "\n";
+            continue;
+        }
         if len(name) > 0 {
             // **An attribute NAME is checked here, or it is checked in the browser.**
             // `html_element` carries a precondition on its attribute names, so a name that is not
@@ -2530,7 +2825,7 @@ pure function star_attrs_of(head: String) -> Result<StarAttrs, String> allocates
                 flags = flags + name + "\t" + star_trim(star_unwrapped(flagged)) + "\n";
                 continue;
             }
-            if valueless && !star_is_bare_flag(name) {
+            if valueless && !star_is_bare_flag(name) && !(custom && star_is_lowercase_word(name)) {
                 // **TWO causes, and this one names both on purpose.** Elsewhere in this file a
                 // message that covered two causes was the defect — `xml:lang` told to add quotes —
                 // but those could be told apart by the colon. These cannot: `class=card Order` and
@@ -2550,6 +2845,18 @@ pure function star_attrs_of(head: String) -> Result<StarAttrs, String> allocates
         }
     }
     return Result.Ok(StarAttrs { inline: out, flags: flags });
+}
+
+// No uppercase letter — what a custom element's own boolean attribute looks like, and what text
+// written by mistake in a one-line head (`Save`) usually does not.
+pure function star_is_lowercase_word(name: String) -> Bool {
+    let mutable i: Int = 0;
+    while i < len(name) {
+        let b: Int = byte_at(name, i);
+        if b >= 65 && b <= 90 { return false; }
+        i += 1;
+    }
+    return true;
 }
 
 // `{{ … }}`, which is what makes a boolean attribute a decision rather than a value.

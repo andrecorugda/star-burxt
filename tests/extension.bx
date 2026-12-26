@@ -617,7 +617,11 @@ while p2 < len(files) {
     // UTF-8 — it traps rather than returning an error — so a binary in the tree takes the whole check
     // down. An extension list was the first attempt and it is the wrong shape: it has to be complete,
     // and it was not. `file` reports what a thing is, which needs no list to maintain.
-    let mutable readable: Bool = len(path) > 0;
+    // **And only what is there.** `git ls-files` names the index, so a file deleted in the working tree
+    // and not yet committed is listed and is not on disk — and `file_read` traps on it, taking this
+    // whole check down with `cannot open file for reading` and no path. That is what removing a stale
+    // limitation note did on 2026-12-26.
+    let mutable readable: Bool = len(path) > 0 && file_exists(path);
     if readable {
         let kind: Capture = os_capture_status("file --mime-encoding -b " + file_quote(path));
         if string_find(kind.output, "binary") >= 0 {

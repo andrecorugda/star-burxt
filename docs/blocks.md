@@ -103,6 +103,20 @@ Elements come in three kinds, and the kind decides what may go inside.
 Put a heading in a text-level element and you are told — that is HTML's rule, not star-burxt's, and
 browsers handle the invalid version unpredictably.
 
+**Custom elements** — any lowercase name with a hyphen, which is how the HTML standard names a web
+component: `sl-button`, `md-filled-button`, `ion-input`, your own `my-chart`. They hold anything, they
+may sit inside text-level elements, their text becomes their content rather than a paragraph, and any
+attribute passes through:
+
+```sbmx
+:sl-button: variant=primary pill
+Save
+:!sl-button:
+```
+
+A capitalised name is a star component, so the two never collide. See
+[how do I use a UI library](how-do-i.html).
+
 ---
 
 ## Attributes
@@ -127,6 +141,10 @@ read more
 The expression is checked like every other one, so a typo is a compile error rather than a broken
 link.
 
+`?name={{ condition }}` puts a bare `name` on the element only while the condition is true — for a web
+component's own boolean, like `?loading={{ model.saving }}`. HTML's own booleans (`checked`, `disabled`,
+`open`, …) already behave that way with plain `{{ }}`.
+
 ---
 
 ## `on:` — events
@@ -146,6 +164,12 @@ that is not wired and the message says what to write instead.
 
 Every event carries a **value**: the typed text for `input`, the key for `keydown`, the coordinates
 for a pointer, the animation's name for `animationend`. It reaches a handler as `value`.
+
+**A web component's own events** are written the same way, with the name exactly as the component
+dispatches it — `on:sl-change`, `on:ionChange`, `on:opened`. On a custom element any such name is
+accepted; on an ordinary element, a name with a `-`, `:`, `.` or a capital letter. Their `value` is the
+event's `detail.checked`, then `detail.value`, then the element's `checked`, then its `value`, then the
+`detail` itself — the first that is there.
 
 After `=` goes **an expression for the next value** — or a message, in a component with a `===bx`
 section — and it runs to the end of the line, so write the event last if the block has anything

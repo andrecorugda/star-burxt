@@ -12,9 +12,13 @@
 // `Caret`). Absent, every selector finds nothing, which is what the older tests were written against.
 export function fakeRoot({ fields = {} } = {}) {
   const kinds = {};
+  const phases = {};
   return {
     innerHTML: '',
-    addEventListener(kind, fn) { (kinds[kind] ||= []).push(fn); },
+    addEventListener(kind, fn, capture = false) { (kinds[kind] ||= []).push(fn); phases[kind] = !!capture; },
+    // Every event name a listener was installed for, and whether in the capture phase — what a web
+    // component's `on:sl-change` is asserted against.
+    get listening() { return { ...phases }; },
     querySelector: (sel) => fields[sel] ?? null,
     // How many event kinds the driver asked for — the number that must match star's wired list.
     get wired() { return Object.keys(kinds).length; },
@@ -34,13 +38,17 @@ export function fakeRoot({ fields = {} } = {}) {
     // the rounding broke NOTHING across five test programs. The comment above this used to say
     // "everything the driver reads off an event", and it was wrong when it was written.
     //
+    // `detail` and `props` are what a web component's event carries: `event.detail`, and the element's
+    // own `value` and `checked`, which the driver reads in a documented order.
+    //
     // `files`, `drop`, `attrs`, `pointerId` and `button` are what `on:file` and `on:track` read: the
     // picked files on the element, the dropped ones on the event, the element's `max-bytes`, and which
     // pointer and button. `prevented` counts `preventDefault`, because "claimed" is a claim about it.
     fire(kind, handler, { key = null, value = '', on = kind,
                           at = null, checked = false, scroll = 0, deltaY = 0,
                           animationName = '', propertyName = '', type = 'text',
-                          files = null, drop = null, attrs = {}, pointerId = 1, button = 0 } = {}) {
+                          files = null, drop = null, attrs = {}, pointerId = 1, button = 0,
+                          detail = undefined, props = {} } = {}) {
       const el = {
         type, value, checked, scrollTop: scroll, files,
         captured: null,
@@ -51,6 +59,9 @@ export function fakeRoot({ fields = {} } = {}) {
                            : (attrs[n] ?? null)),
         closest: (sel) => (sel === '[data-star-key]' ? (key === null ? null : el) : el),
       };
+      // A web component's own properties — `checked: null` for one that has none, since a custom
+      // element is not an `<input>` and the driver asks whether `checked` is a boolean at all.
+      Object.assign(el, props);
       const said = { prevented: 0, el };
       (kinds[kind] || []).forEach((fn) => fn({
         target: { closest: () => el },
@@ -63,6 +74,7 @@ export function fakeRoot({ fields = {} } = {}) {
         clientX: at ? at[0] : undefined,
         clientY: at ? at[1] : undefined,
         deltaY, animationName, propertyName,
+        detail,
       }));
       return said;
     },

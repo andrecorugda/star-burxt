@@ -1,0 +1,149 @@
+===bx
+// page: examples/with-bootstrap.html
+// Bootstrap on a star component: the grid, buttons and form controls, styled by Bootstrap's stylesheet
+// from its CDN (`with-bootstrap.html`) and driven by the model.
+//
+// Only Bootstrap's CSS is used. Its JavaScript plugins (modal, dropdown, collapse) open and close
+// things by adding classes to elements, and the next paint puts back the classes the view wrote — so
+// here the alert is shown by the model instead, which is the star way to say the same thing.
+use "std/json.bx";
+
+class Model { email: String, plan: String, updates: Bool, seats: Int, sent: Bool }
+enum Msg { Email(String), Plan(String), Updates(String), Seats(String), Send, Dismiss }
+
+pure function update(msg: Msg, m: Model) -> Model {
+    match msg {
+        Email(v)   => { return Model { email: v, plan: m.plan, updates: m.updates, seats: m.seats, sent: false }; }
+        Plan(v)    => { return Model { email: m.email, plan: v, updates: m.updates, seats: m.seats, sent: false }; }
+        Updates(v) => { return Model { email: m.email, plan: m.plan, updates: v == "true", seats: m.seats, sent: false }; }
+        Seats(v)   => { return Model { email: m.email, plan: m.plan, updates: m.updates, seats: string_to_int(v, 1), sent: false }; }
+        Send       => { return Model { email: m.email, plan: m.plan, updates: m.updates, seats: m.seats, sent: true }; }
+        Dismiss    => { return Model { email: m.email, plan: m.plan, updates: m.updates, seats: m.seats, sent: false }; }
+    }
+}
+
+// Something before the `@`, and a dot somewhere after it. Not RFC 5322 — the server decides that — but
+// enough that a half-typed address reads as invalid.
+pure function valid(m: Model) -> Bool {
+    let at: Int = string_find(m.email, "@");
+    if at < 1 { return false; }
+    let rest: String = substring(m.email, at + 1, len(m.email) - at - 1);
+    let dot: Int = string_find(rest, ".");
+    return dot > 0 && dot < len(rest) - 1;
+}
+
+pure function email_class(m: Model) -> String allocates {
+    if len(m.email) == 0 { return "form-control email"; }
+    if valid(m) { return "form-control email is-valid"; }
+    return "form-control email is-invalid";
+}
+
+pure function summary(m: Model) -> String allocates {
+    let mutable out: String = to_string(m.seats) + " seats on " + m.plan;
+    if m.updates { out = out + ", with product updates"; }
+    return out;
+}
+
+pure function to_text(m: Model) -> String allocates {
+    let mutable f: [Field] = [];
+    let a: Int = push(f, json_field("email", json_text(m.email)));
+    let b: Int = push(f, json_field("plan", json_text(m.plan)));
+    let c: Int = push(f, json_field("updates", json_truth(m.updates)));
+    let d: Int = push(f, json_field("seats", json_int(m.seats)));
+    let e: Int = push(f, json_field("sent", json_truth(m.sent)));
+    return json_render(json_object(f));
+}
+
+pure function text_at(v: Json, name: String, fallback: String) -> String {
+    match json_at(v, name) {
+        None => { return fallback; }
+        Some(x) => { match json_as_text(x) { None => { return fallback; } Some(t) => { return t; } } }
+    }
+}
+
+pure function truth_at(v: Json, name: String) -> Bool {
+    match json_at(v, name) {
+        None => { return false; }
+        Some(x) => { match json_as_truth(x) { None => { return false; } Some(b) => { return b; } } }
+    }
+}
+
+function from_text(text: String) -> Model {
+    match json_parse(text) {
+        Error(e) => { return Model { email: "", plan: "Team", updates: true, seats: 5, sent: false }; }
+        Ok(v) => {
+            let mutable seats: Int = 5;
+            match json_at(v, "seats") {
+                None => { }
+                Some(x) => { match json_as_int(x) { None => { } Some(n) => { seats = n; } } }
+            }
+            return Model { email: text_at(v, "email", ""), plan: text_at(v, "plan", "Team"),
+                           updates: truth_at(v, "updates"), seats: seats, sent: truth_at(v, "sent") };
+        }
+    }
+}
+===
+
+:props: model: Model
+:!props:
+
+:div: class="container py-5"
+    :div: class="row g-4"
+        :div: class=col-md-7
+            :div: class="card shadow-sm"
+                :div: class=card-body
+                    :h2: class="h4 card-title mb-4" child="Start a trial" :!h2:
+
+                    :div: class=mb-3
+                        :label: class=form-label for=email child="Work email" :!label:
+                        :input: id=email type=email class={{ email_class(model) }} placeholder="you@company.com" value={{ model.email }} on:input=Msg.Email(value) :!input:
+                        :div: class=invalid-feedback child="That does not look like an email address." :!div:
+                    :!div:
+
+                    :div: class=mb-3
+                        :label: class=form-label for=plan child=Plan :!label:
+                        :select: id=plan class="form-select plan" on:change=Msg.Plan(value)
+                            :option: value=Starter selected={{ model.plan == "Starter" }} child=Starter :!option:
+                            :option: value=Team selected={{ model.plan == "Team" }} child=Team :!option:
+                            :option: value=Enterprise selected={{ model.plan == "Enterprise" }} child=Enterprise :!option:
+                        :!select:
+                    :!div:
+
+                    :div: class=mb-3
+                        :label: class=form-label for=seats child={"Seats: " + to_string(model.seats)} :!label:
+                        :input: id=seats type=range class="form-range seats" min=1 max=50 value={{ to_string(model.seats) }} on:input=Msg.Seats(value) :!input:
+                    :!div:
+
+                    :div: class="form-check form-switch mb-4"
+                        :input: id=updates type=checkbox class="form-check-input updates" checked={{ model.updates }} on:change=Msg.Updates(value) :!input:
+                        :label: class=form-check-label for=updates child="Send me product updates" :!label:
+                    :!div:
+
+                    :div: class="d-flex gap-2"
+                        :button: class="btn btn-primary send" disabled={{ !valid(model) }} child="Start trial" on:click=Msg.Send :!button:
+                        :button: class="btn btn-outline-secondary" child=Cancel on:click=Msg.Dismiss :!button:
+                    :!div:
+                :!div:
+            :!div:
+        :!div:
+
+        :div: class=col-md-5
+            :if: model.sent
+                :div: class="alert alert-success sent" role=alert
+                    :h4: class=alert-heading child="You're in." :!h4:
+                    :p: class=mb-0 child={summary(model)} :!p:
+                :!div:
+            :!if:
+            :else:
+                :div: class="alert alert-secondary"
+                    :p: class="mb-0 summary" child={summary(model)} :!p:
+                :!div:
+            :!else:
+            :ul: class=list-group
+                :li: class="list-group-item d-flex justify-content-between" child="Grid: row, col-md-7, col-md-5" :!li:
+                :li: class="list-group-item d-flex justify-content-between" child="Validation: is-valid, is-invalid" :!li:
+                :li: class="list-group-item d-flex justify-content-between" child="Controls: select, range, switch" :!li:
+            :!ul:
+        :!div:
+    :!div:
+:!div:

@@ -136,7 +136,19 @@ let mutable l2: Int = 0;
 while l2 < len(listed) {
     let name: String = listed[l2];
     let source: String = file_read(PLACE + "/" + name + ".sbmx");
-    if mentions(source, "function to_text(") && mentions(source, "function from_text(") {
+    // A document that names its own page (`// page: examples/with-tailwind.html`) is shown there — a UI
+    // library from its CDN, which the carousel's theme does not load — so the page must EXIST instead.
+    let page_at: Int = string_find(source, "\n// page: ");
+    if page_at >= 0 {
+        let from: Int = page_at + len("\n// page: ");
+        let mutable stop: Int = from;
+        while stop < len(source) && byte_at(source, stop) != 10 { stop += 1; }
+        let named_page: String = substring(source, from, stop - from);
+        if !file_exists(named_page) {
+            let z: Int = push(failures, name + " names its page as `" + named_page + "`, which does not exist");
+        }
+    }
+    if mentions(source, "function to_text(") && mentions(source, "function from_text(") && page_at < 0 {
         captured += 1;
         let low: String = string_to_lower_ascii(name);
         if !file_exists("docs/assets/gallery/" + low + ".png") {

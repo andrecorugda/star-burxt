@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>star-burxt with Shoelace</title>
+
+<!--
+  examples/WithShoelace.sbmx, built with: ./star-build examples/WithShoelace.sbmx shoelace examples
+
+  The shell is yours: star never writes it and never rewrites it, so a library goes in the <head>
+  exactly as its own documentation says. Pinned to an exact version, with the hash the CDN serves.
+-->
+<!-- Shoelace's theme, and its autoloader, which defines each sl- element the first time one appears
+     on the page — including the ones star paints after the first frame. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.20.1/cdn/themes/light.css"
+      integrity="sha384-VNjXcWTFgkXi1VXtuRlXBLNB44AvISAfti9WbOPCBCiNPnUpJ6dHx1Y3XmTii9pB"
+      crossorigin="anonymous">
+<script type="module" src="https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.20.1/cdn/shoelace-autoloader.js"
+        integrity="sha384-of8LXlkyMCAT14b4mQEBHRclQhowQAA+z328bANMFZBR6em9yjBEmyaeq59nXe/x"
+        crossorigin="anonymous"></script>
+
+<!-- This component's own stylesheet, which star-build writes beside the .sbmx. -->
+<link rel="stylesheet" href="./WithShoelace.css">
+</head>
+<body>
+<div id="root"></div>
+
+<script type="module">
+  import { mount } from './app.js';
+  import { reconcile } from './reconcile.js';
+
+  await mount({
+    wasm: new URL('./shoelace.wasm', import.meta.url),
+    root: document.getElementById('root'),
+    component: 'shoelace',
+    reconcile,
+  });
+  document.body.dataset.mounted = 'yes';
+</script>
+</body>
+</html>

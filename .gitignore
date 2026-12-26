@@ -52,6 +52,7 @@ star-pack
 # Python leaves these behind; nothing here should be tracking them.
 __pycache__/
 star-docs
+star-guides
 star-partition
 star-lsp
 star-drive-lsp

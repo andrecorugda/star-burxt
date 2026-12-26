@@ -4,7 +4,14 @@
 responds to clicks, holds state, fetches, and routes.
 
 **Documentation: [star.burxt-lang.org](https://star.burxt-lang.org)** — start there. It is a
-seven-chapter tour, not a specification.
+seven-chapter tour, not a specification. Two guides take the fast road, and both are run exactly as
+written on every change:
+
+- **[Your first star component](https://star.burxt-lang.org/guides/your-first-component.html)** — from
+  an empty folder to a component in your browser, opening with a Svelte and a Vue counter beside the
+  same component in star.
+- **[Using a UI library](https://star.burxt-lang.org/guides/ui-libraries.html)** — Tailwind, Bootstrap,
+  Shoelace, and a component library installed as a package.
 
 ```
 :props: count: Int
@@ -30,7 +37,7 @@ For anything past a counter, a `===bx` section holds your own Burxt — a `Model
 One line in your project's `burxt.package`:
 
 ```
-dependency  star  https://github.com/andrecorugda/star-burxt  v0.3.0
+dependency  star  https://github.com/andrecorugda/star-burxt  v0.4.0
 dependency  bmx   https://github.com/andrecorugda/bmx         burxt-0.12.1
 ```
 

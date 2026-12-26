@@ -1,0 +1,135 @@
+===bx
+// page: examples/with-shoelace.html
+// Shoelace — a library of web components — driving a star model, and the model driving it back.
+//
+// The page loads Shoelace from its CDN (see `with-shoelace.html`); star never sees the library. What
+// star sees is elements whose names have a hyphen, which the HTML standard reserves for exactly this,
+// so they are declared by that rule rather than by a list (`star_is_custom_element`). Their own events
+// — `sl-input`, `sl-change`, `sl-after-hide` — are written as `on:` like any other, and the driver
+// listens for exactly the names this page declares.
+//
+// Both directions are here on purpose. Typing, rating and switching send messages IN; `Reset` and
+// `Save` change the model and the components follow, through ordinary attributes: `value=`, `checked=`,
+// `open=`, and `?pulse=` for a boolean Shoelace defines and HTML does not.
+use "std/string.bx";
+use "std/json.bx";
+
+class Model { name: String, notify: Bool, rating: Int, open: Bool, saves: Int }
+enum Msg { Named(String), Notify(String), Rated(String), Save, Close, Closed, Reset }
+
+pure function update(msg: Msg, m: Model) -> Model {
+    match msg {
+        Named(v)  => { return Model { name: v, notify: m.notify, rating: m.rating, open: m.open, saves: m.saves }; }
+        Notify(v) => { return Model { name: m.name, notify: v == "true", rating: m.rating, open: m.open, saves: m.saves }; }
+        Rated(v)  => { return Model { name: m.name, notify: m.notify, rating: string_to_int(v, 0), open: m.open, saves: m.saves }; }
+        Save      => { return Model { name: m.name, notify: m.notify, rating: m.rating, open: true, saves: m.saves + 1 }; }
+        Close     => { return Model { name: m.name, notify: m.notify, rating: m.rating, open: false, saves: m.saves }; }
+        Closed    => { return Model { name: m.name, notify: m.notify, rating: m.rating, open: false, saves: m.saves }; }
+        Reset     => { return Model { name: "", notify: false, rating: 0, open: false, saves: m.saves }; }
+    }
+}
+
+pure function greeting(m: Model) -> String allocates {
+    if len(m.name) == 0 { return "Nobody yet"; }
+    return "Hello, " + m.name;
+}
+
+pure function summary(m: Model) -> String allocates {
+    let mutable out: String = greeting(m) + " — " + to_string(m.rating) + " of 5";
+    if m.notify { out = out + ", with updates"; } else { out = out + ", no updates"; }
+    return out;
+}
+
+pure function to_text(m: Model) -> String allocates {
+    let mutable f: [Field] = [];
+    let a: Int = push(f, json_field("name", json_text(m.name)));
+    let b: Int = push(f, json_field("notify", json_truth(m.notify)));
+    let c: Int = push(f, json_field("rating", json_int(m.rating)));
+    let d: Int = push(f, json_field("open", json_truth(m.open)));
+    let e: Int = push(f, json_field("saves", json_int(m.saves)));
+    return json_render(json_object(f));
+}
+
+pure function text_at(v: Json, name: String, fallback: String) -> String {
+    match json_at(v, name) {
+        None => { return fallback; }
+        Some(x) => { match json_as_text(x) { None => { return fallback; } Some(t) => { return t; } } }
+    }
+}
+
+pure function int_at(v: Json, name: String) -> Int {
+    match json_at(v, name) {
+        None => { return 0; }
+        Some(x) => { match json_as_int(x) { None => { return 0; } Some(n) => { return n; } } }
+    }
+}
+
+pure function truth_at(v: Json, name: String) -> Bool {
+    match json_at(v, name) {
+        None => { return false; }
+        Some(x) => { match json_as_truth(x) { None => { return false; } Some(b) => { return b; } } }
+    }
+}
+
+function from_text(text: String) -> Model {
+    match json_parse(text) {
+        Error(e) => { return Model { name: "", notify: false, rating: 0, open: false, saves: 0 }; }
+        Ok(v) => {
+            return Model { name: text_at(v, "name", ""), notify: truth_at(v, "notify"),
+                           rating: int_at(v, "rating"), open: truth_at(v, "open"),
+                           saves: int_at(v, "saves") };
+        }
+    }
+}
+===
+
+===style.local
+.panel  { display: block; max-width: 34rem; margin: 2rem auto; font-family: var(--sl-font-sans); }
+.stack  { display: grid; gap: 1.25rem; }
+.row    { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.said   { color: var(--sl-color-neutral-600); margin: 0; }
+===
+
+:props: model: Model
+:!props:
+
+:sl-card: class=panel
+    :h2: slot=header child="Your profile" :!h2:
+
+    :div: class=stack
+        :sl-input: class=name label="Your name" placeholder="Ada Lovelace" value={{ model.name }} clearable on:sl-input=Msg.Named(value) :!sl-input:
+
+        :div: class=row
+            :span: child="How was it?" :!span:
+            :sl-rating: class=stars label=Rating value={{ to_string(model.rating) }} on:sl-change=Msg.Rated(value) :!sl-rating:
+            :sl-badge: class=count variant=primary ?pulse={{ model.rating == 5 }} pill child={to_string(model.rating)} :!sl-badge:
+        :!div:
+
+        :sl-switch: class=notify checked={{ model.notify }} on:sl-change=Msg.Notify(value)
+        Send me updates
+        :!sl-switch:
+
+        :p: class="said summary" child={summary(model)} :!p:
+
+        :sl-details: class=about summary="What is this page?"
+        A star component using Shoelace's web components. Open this, then type above: it stays open,
+        because Shoelace set `open` on its own element and the view never wrote it.
+        :!sl-details:
+
+        :div: class=row
+            :sl-button: class=save variant=primary disabled={{ len(model.name) == 0 }} on:click=Msg.Save
+            Save
+            :!sl-button:
+            :sl-button: class=reset variant=default on:click=Msg.Reset
+            Reset
+            :!sl-button:
+        :!div:
+    :!div:
+
+    :sl-dialog: class=saved label=Saved open={{ model.open }} on:sl-after-hide=Msg.Closed
+        :p: class="said dialog-text" child={summary(model) + " — save number " + to_string(model.saves)} :!p:
+        :sl-button: slot=footer class=close variant=primary on:click=Msg.Close
+        Close
+        :!sl-button:
+    :!sl-dialog:
+:!sl-card:

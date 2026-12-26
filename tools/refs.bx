@@ -101,6 +101,25 @@ match file_walk(".") {
                             }
                         }
                     }
+                    // **A `git clone --branch` is the same promise in another spelling.** The install
+                    // page and both guides tell a reader to clone at a tag, and on 2026-12-26 this loop
+                    // read only `dependency` lines — so the three clone lines naming `v0.4.0` passed it
+                    // while the three dependency lines naming the same absent tag were flagged.
+                    if contains(line, "git clone") && contains(line, "--branch") && contains(line, "star-burxt") {
+                        let said: [String] = string_split_space(line);
+                        let mutable k: Int = 0;
+                        while k + 1 < len(said) {
+                            if said[k] == "--branch" {
+                                checked += 1;
+                                if !resolves(said[k + 1]) {
+                                    let y: Int = push(wrong, shown(path) + ":" + to_string(r + 1)
+                                        + " tells a reader to clone `" + said[k + 1]
+                                        + "`, which does not exist");
+                                }
+                            }
+                            k += 1;
+                        }
+                    }
                     r += 1;
                 }
             }

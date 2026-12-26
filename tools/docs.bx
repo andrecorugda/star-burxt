@@ -707,6 +707,9 @@ pure function wanted_code(body: String) -> String {
     // marker is the whole head, because `class=card` on its own is CORRECT and appears three paragraphs
     // above — a looser marker would demand a refusal from a working example.
     if contains(body, "class=card shadow-sm p-4") { return "STAR-E026"; }
+    // A presence decision with nothing to decide on. The whole head is the marker: `?loading={{ … }}`
+    // with a condition is CORRECT and appears on the same page's how-to.
+    if contains(body, ":sl-button: ?loading=yes") { return "STAR-E030"; }
     return "";
 }
 
@@ -930,7 +933,18 @@ match file_temp_directory("star-docs") {
         let badge: Int = file_write(work + "/Badge.sbmx",
             ":props: amount: Int, tone: String\n:!props:\n\n:span: class=badge\n"
             + "\{\{ tone \}\}: \{\{ to_string(amount) \}\}\n:!span:\n");
-        let tally: Tally = run_examples(pages, work);
+        // **A guide is run whole, by `tools/guides.bx`, and not here.** Its fences are steps of one
+        // script — step 9 imports the file step 9 wrote — so checking each alone in a scratch file
+        // refuses correct pages. Every other check above still reads them. The handover is counted
+        // and printed, and `star-guides` fails on a guide page it cannot run, so a page leaves this
+        // check only for one that runs it.
+        let mutable singles: [String] = [];
+        let mutable guides: Int = 0;
+        for page in pages {
+            if contains(page, "docs/guides/") { guides += 1; }
+            else { let g: Int = push(singles, page); }
+        }
+        let tally: Tally = run_examples(singles, work);
         let mutable t: Int = 0;
         while t < len(tally.wrong) { let f: Int = push(wrong, tally.wrong[t]); t += 1; }
 
@@ -972,6 +986,7 @@ match file_temp_directory("star-docs") {
         }
         print(to_string(tally.checked) + " examples generate (" + to_string(tally.typechecked)
             + " of them typecheck), " + to_string(tally.refuted)
-            + " are refused exactly as their page promises");
+            + " are refused exactly as their page promises; " + to_string(guides)
+            + " guide pages are left to star-guides, which runs each one whole");
     }
 }

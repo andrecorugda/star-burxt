@@ -72,6 +72,17 @@ You used a block name that is not an element.
 
 Plus `props`, `for` and `if`, which are not elements.
 
+**A web component is declared by its name, not by a list**: any lowercase name with a hyphen —
+`sl-button`, `md-filled-button`, `my-chart` — is a custom element, which is the HTML standard's rule.
+So the message tells you which part is wrong:
+
+| you wrote | the message says |
+|---|---|
+| `:sl-Button:` | a custom element's name has no uppercase letters — write `:sl-button:` |
+| `:font-face:` | that name is reserved by the HTML standard (SVG and MathML took it first) |
+| `:Badeg:` | did you mean `Badge`? — the component this document imports |
+| `:Missing:` | a capitalised name is a component, and it needs a `use "./Missing.sbmx";` |
+
 ---
 
 ## "this document declares no `props` block"
@@ -148,9 +159,32 @@ Two others get the same treatment, because they are the ones people reach for:
 For anything else the message lists what is wired, which is most DOM events —
 see [Events](blocks.html#on--events).
 
+**A web component's own events are not on that list, and do not need to be.** On a custom element any
+event name is accepted, exactly as the component dispatches it — `on:sl-change`, `on:ionChange`,
+`on:opened`. On an ordinary element, a name with a `-`, `:`, `.` or a capital letter is accepted too,
+for an event that bubbles up from a component inside. What stays refused is a plain lowercase name that
+is not a DOM event — `on:clik` on a `button` — because that is a typo, and the message says to put the
+`on:` on the component if a component really does fire it.
+
 **star refuses an event it cannot deliver rather than accepting it and doing nothing.** A handler
 that never runs is the worst failure a page can have: nothing breaks, nothing is logged, and you
 stare at the screen wondering what you got wrong.
+
+---
+
+## "`?loading` decides whether `loading` is there at all, so it takes a condition"
+
+`?name=` is for an attribute that is either there or not — a web component's own boolean, like
+Shoelace's `loading` — and it needs the condition that decides:
+
+```sbmx
+:sl-button: ?loading=yes
+Save
+:!sl-button:
+```
+
+**Fix:** `?loading={{ model.saving }}`. For an attribute that is always there, write it bare:
+`:sl-button: loading`.
 
 ---
 
