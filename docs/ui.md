@@ -26,7 +26,7 @@ it is your code.
 
 In a star app, add star-ui to `burxt.package`:
 
-```
+```text
 dependency star_ui https://github.com/andrecorugda/star-ui v0.2.0
 ```
 
