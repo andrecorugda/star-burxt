@@ -18,7 +18,7 @@ landing: true
 <p class="lp-cta"><a class="lp-btn lp-fire" href="#play">Play: catch the broken button</a> <a class="lp-btn lp-ghost" href="{{ site.baseurl }}/guide/01-your-first-component.html">Your first component</a></p>
 <p class="lp-note">Free and open source · no JavaScript to write · built on Burxt and BMX</p>
 <p class="lp-note">Coming from Svelte or Vue? <a href="{{ site.baseurl }}/guides/your-first-component.html">Your first star component</a>, from an empty folder to the browser.</p>
-<p class="lp-note">Components ready to copy into your app, in the feel of iOS and macOS: <a href="https://andrecorugda.github.io/star-ui/">star-ui</a>, star's answer to shadcn/ui.</p>
+<p class="lp-note">Components ready to copy into your app, in the feel of iOS and macOS: <a href="{{ site.baseurl }}/ui.html">star-ui</a>, star's answer to shadcn/ui.</p>
 <p class="lp-note">Works with the UI libraries you already use — Tailwind, Bootstrap, Shoelace and any web component. <a href="{{ site.baseurl }}/guides/ui-libraries.html">How</a></p>
 </div>
 
