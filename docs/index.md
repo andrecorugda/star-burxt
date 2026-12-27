@@ -33,7 +33,7 @@ landing: true
 <div class="lp-cinema-shot">
 <div class="lp-win">
 <div class="lp-win-bar" aria-hidden="true"><i></i><i></i><i></i></div>
-<img src="{{ site.baseurl }}/assets/playground.webp" width="1600" height="950" loading="lazy" alt="The Burxt playground running a star component: "Hello, world" and two buttons, with no problems reported">
+<img src="{{ site.baseurl }}/assets/playground.webp" width="1600" height="950" loading="lazy" alt="The Burxt playground running a star component: a greeting saying Hello, world, and two buttons, with no problems reported">
 </div>
 </div>
 </div>

@@ -17,9 +17,9 @@ it is your code.
 </p>
 
 <figure class="ui-shots">
-<img class="ui-desk" src="{{ site.baseurl }}/assets/ui/gallery-desktop.webp" width="1440" height="900" loading="lazy" alt="The star-ui gallery on a desktop: a sidebar of every component grouped as Start, Controls, Text, Lists and navigation, Menus and Presentation, beside grouped lists in the iOS style">
-<img class="ui-phone" src="{{ site.baseurl }}/assets/ui/gallery-phone-button.webp" width="585" height="996" loading="lazy" alt="The Button page of the star-ui gallery on a phone: a frosted navigation bar with a back link, small and medium buttons, a disabled one and a full-width Continue button">
-<figcaption>The gallery is itself a star app, built from star-ui's components. Left, a desktop; right, a phone.</figcaption>
+<div class="ui-win"><div class="ui-win-bar" aria-hidden="true"><i></i><i></i><i></i></div><img src="{{ site.baseurl }}/assets/ui/gallery-button-desktop.webp" width="1600" height="1030" loading="lazy" alt="The Button page of the star-ui gallery on a desktop: the component list in a sidebar, and seven button variants, four sizes and a full-width Continue button"></div>
+<img class="ui-phone" src="{{ site.baseurl }}/assets/ui/gallery-button-phone.webp" width="585" height="996" loading="lazy" alt="The same Button page on a phone: a back link to Components, a large title, and the buttons wrapped to fit the screen">
+<figcaption>The Button page of the gallery, on a desktop and on a phone. The gallery is itself a star app, built from star-ui's components.</figcaption>
 </figure>
 
 ## In thirty seconds
@@ -36,12 +36,14 @@ Then build its two commands and add what you need:
 burxt fetch
 burxt build "$(burxt where star_ui)/tools/cli.bx" -o star-ui
 burxt build "$(burxt where star_ui)/tools/css.bx" -o star-ui-css
-./star-ui init                      # star-ui.config, components/ui/base.css and theme.css
-./star-ui add button list sheet     # the components, their styles, and ui.bx once
-./star-ui-css . -o web/ui.css       # one stylesheet: theme, components, the utilities you use
+./star-ui init
+./star-ui add button list sheet
+./star-ui-css . -o web/ui.css
 ```
 
-`star-ui add` prints the `use` lines to paste into your page, and `./star-ui list` shows every
+`init` writes `star-ui.config` and the theme; `add` copies the components you name, with their
+styles; `star-ui-css` writes one stylesheet holding the theme, the components and the utilities you
+use. `star-ui add` prints the `use` lines to paste into your page, and `./star-ui list` shows every
 component and how far star lets each one go today.
 
 ## What is in it
@@ -88,8 +90,17 @@ says exactly what each limit is.
 
 <style>
 .ui-links { display: flex; gap: .75rem; flex-wrap: wrap; margin: 1.5rem 0 2rem; }
-.ui-shots { margin: 0 0 2.5rem; display: grid; grid-template-columns: 1fr minmax(0, 15rem); gap: 1rem; align-items: end; }
-.ui-shots img { width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--hair); box-shadow: 0 20px 50px -25px rgba(0, 0, 0, .35); }
+.ui-shots { margin: 0 0 2.5rem; display: grid; grid-template-columns: minmax(0, 1fr) 11rem; gap: 1.25rem; align-items: center; }
+.ui-win { border-radius: 12px; overflow: hidden; border: 1px solid var(--hair); background: #f2f2f7; box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .45); }
+.ui-win-bar { display: flex; gap: 7px; align-items: center; height: 28px; padding: 0 12px; background: linear-gradient(#eceef3, #e2e5eb); border-bottom: 1px solid #d4d7de; }
+.ui-win-bar i { width: 10px; height: 10px; border-radius: 50%; background: #ef6a5e; }
+.ui-win-bar i:nth-child(2) { background: #f3bf4f; } .ui-win-bar i:nth-child(3) { background: #5fc454; }
+.ui-shots img { display: block; width: 100%; height: auto; margin: 0; }
+.ui-phone { border-radius: 26px; border: 6px solid #1d1d1f; box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 .ui-shots figcaption { grid-column: 1 / -1; font-size: 14px; color: #6e6e73; }
-@media (max-width: 640px) { .ui-shots { grid-template-columns: 1fr; } .ui-phone { max-width: 15rem; } }
+@media (max-width: 640px) {
+  .ui-shots { grid-template-columns: 1fr; justify-items: center; }
+  .ui-win { display: none; }
+  .ui-phone { max-width: 15rem; }
+}
 </style>
