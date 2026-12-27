@@ -10,6 +10,8 @@ written on every change:
 - **[Your first star component](https://star.burxt-lang.org/guides/your-first-component.html)** — from
   an empty folder to a component in your browser, opening with a Svelte and a Vue counter beside the
   same component in star.
+- **[star-ui](https://github.com/andrecorugda/star-ui)** — components you copy into your app and own,
+  in the feel of iOS and macOS; star's answer to shadcn/ui ([gallery](https://andrecorugda.github.io/star-ui/))
 - **[Using a UI library](https://star.burxt-lang.org/guides/ui-libraries.html)** — Tailwind, Bootstrap,
   Shoelace, and a component library installed as a package.
 
