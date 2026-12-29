@@ -1,0 +1,165 @@
+/* ==== the landing page's story: four beats, played as you scroll ================================
+ *
+ * Loaded by the story itself in docs/index.md, so no other page pays for it. The same shape as
+ * burxt-lang.org's story and BMX's: a night section, one beat per screen, the words in the right-hand
+ * column and a picture beside them. Each picture is drawn here in CSS; when the 3D world runs
+ * (`html.sw-on`, set by assets/starworld.js) the pictures step aside and the canvas behind the section
+ * shows through. Every fact is in the words, never only in a picture. Classes are `sw-` prefixed:
+ * `.shot` is already a figure on this site.
+ *
+ * Motion is keyed on `.cued` (set only where the script can also play the beat) and `.rolling` (set
+ * when the beat is on screen); without them each beat is its finished picture. */
+.sw-story {
+  position: relative; isolation: isolate; overflow: hidden;
+  margin-inline: calc(50% - 50vw); padding: clamp(1rem, 3vw, 2.5rem) 1.5rem;
+  background-color: #120a18;
+  background-image:
+    radial-gradient(60rem 26rem at 50% 115%, rgba(232, 81, 42, .4), transparent 70%),
+    radial-gradient(40rem 22rem at 22% 18%, rgba(255, 176, 110, .14), transparent 70%),
+    linear-gradient(180deg, #2a1220 0%, #140a19 12%, #1a0f1f 60%, #2a1220 100%);
+  color: #f5eef3;
+}
+.sw-story a { color: #ffd0a8; }
+.sw-story code { background: rgba(255, 255, 255, .1); color: #fff; border: 0; }
+.sw-shot {
+  position: relative; max-width: 72rem; margin: 0 auto; padding: clamp(2.5rem, 6vw, 4.5rem) 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: center; gap: clamp(1.5rem, 4vw, 3.5rem);
+  border-bottom: 1px solid rgba(255, 216, 184, .12);
+}
+.sw-shot:last-child { border-bottom: 0; }
+.sw-words { position: relative; z-index: 1; min-width: 0; }
+.sw-line { margin: 0 0 .3rem; font-size: clamp(20px, 1rem + 1.2vw, 30px); font-weight: 600; letter-spacing: -0.02em; color: #ffb27a; }
+.doc-body h2.sw-big, .sw-big {
+  margin: 0 0 1.1rem; border: 0; padding: 0;
+  font-size: clamp(36px, 1rem + 3.8vw, 64px); font-weight: 700; line-height: 1; letter-spacing: -0.045em; color: #fff;
+}
+.sw-big > a.anchor { display: none; }
+.sw-sub { max-width: 36rem; margin: 0 0 .9rem; font-size: 17px; line-height: 1.6; color: #f1e6ee; }
+.sw-sub strong { color: #ffd0a8; }
+.sw-fine { max-width: 36rem; margin: .4rem 0 0; font-size: 14px; line-height: 1.55; color: #ddd0da; }
+
+/* the evidence: the document as written, the component it makes, and what the checker printed */
+.sw-story pre.sw-doc, .sw-story pre.sw-term {
+  margin: 0 0 .9rem; padding: .85rem 1rem; border-radius: 10px; max-width: 36rem;
+  font: 13.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible;
+}
+.sw-story pre.sw-doc { background: #fff8f0; color: #1d1d1f; border: 0; box-shadow: 0 0 0 2px #1d1d1f, 3px 4px 0 2px #1d1d1f; transform: rotate(-.4deg); }
+.sw-story pre.sw-doc mark { background: rgba(200, 16, 46, .16); color: #a00d24; font-weight: 600; border-radius: 3px; padding: 0 .1em;
+  text-decoration: underline wavy #c8102e; text-underline-offset: 3px; }
+.sw-story pre.sw-term { background: #0b0610; border: 1px solid rgba(255, 216, 184, .22); color: #ffd8b8; font-size: 13px; }
+.sw-story pre.sw-term::before { content: "star check:  "; color: #ffb27a; font-weight: 600; }
+.sw-story pre.sw-term.is-bad { color: #ffb0a4; border-color: rgba(255, 90, 70, .55); box-shadow: 0 0 24px -6px rgba(255, 60, 40, .5); }
+.sw-story pre.sw-term.is-bad::before { color: #ff8a7a; }
+.sw-pair { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: .9rem; align-items: center; max-width: 36rem; margin-bottom: .9rem; }
+.sw-pair pre.sw-doc { margin: 0; }
+.sw-page { position: relative; padding: 2.1rem 1rem 1rem; border-radius: 10px; background: #fff; color: #1d1d1f; font-size: 15px; line-height: 1.45;
+  box-shadow: 0 0 0 2px #1d1d1f, 0 0 34px -4px rgba(255, 216, 184, .55); transform: rotate(.5deg); }
+.sw-page::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1.3rem; border-radius: 10px 10px 0 0; border-bottom: 2px solid #1d1d1f;
+  background: #f4ede8 radial-gradient(circle at .8rem 50%, #ef6a5e 0 .22rem, transparent .24rem) no-repeat,
+              radial-gradient(circle at 1.55rem 50%, #f3bf4f 0 .22rem, transparent .24rem) no-repeat,
+              radial-gradient(circle at 2.3rem 50%, #5fc454 0 .22rem, transparent .24rem) #f4ede8 no-repeat; }
+.sw-page p { margin: 0 0 .6rem; }
+.sw-page .sw-page-h { margin-bottom: .35rem; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+/* a picture of the button, not a control: the component itself runs in the playground */
+.sw-btn { display: inline-block; padding: .3rem .8rem; border-radius: 8px; background: #e8512a; color: #fff; font-weight: 700; font-size: 14px;
+  box-shadow: 0 0 0 2px #1d1d1f, 2px 3px 0 2px #1d1d1f; }
+
+/* ---- the CSS pictures: the same four beats, drawn flat ------------------------------------------ */
+.sw2 { position: relative; height: clamp(16rem, 34vw, 28rem); font-size: clamp(8px, .3rem + .9vw, 17px); }
+.sw2 > * { position: absolute; }
+.sw2::before { content: ""; position: absolute; inset: 0; opacity: .8;
+  background-image: radial-gradient(1.5px 1.5px at 12% 22%, #fff 60%, transparent), radial-gradient(1px 1px at 31% 71%, #ffd8b8 60%, transparent),
+    radial-gradient(1.5px 1.5px at 47% 12%, #fff 60%, transparent), radial-gradient(1px 1px at 66% 86%, #fff 60%, transparent),
+    radial-gradient(1.5px 1.5px at 88% 30%, #ffb27a 60%, transparent), radial-gradient(1px 1px at 6% 86%, #fff 60%, transparent); }
+/* the star: a warm toon disc with an ink line, a halo and a four-point sparkle */
+.sw2-star { left: 50%; top: 50%; width: 7em; height: 7em; margin: -3.5em 0 0 -3.5em; border-radius: 50%;
+  background: radial-gradient(circle at 36% 32%, #fffaf0 0 28%, #ffd27a 29% 62%, #ff9a4c 63%);
+  box-shadow: 0 0 0 .18em #1d1d1f, 0 0 2.5em .8em rgba(255, 176, 110, .55), 0 0 6em 2em rgba(232, 81, 42, .3); }
+.sw2-star::after { content: ""; position: absolute; inset: -2.4em; background: #fff8f0; opacity: .85;
+  clip-path: polygon(50% 0, 53% 47%, 100% 50%, 53% 53%, 50% 100%, 47% 53%, 0 50%, 47% 47%); filter: drop-shadow(0 0 .5em #ffd0a8); }
+.sw2-star.small { width: 4.4em; height: 4.4em; margin: -2.2em 0 0 -2.2em; }
+.sw2-star.small::after { inset: -1.5em; }
+.sw2-disk { left: 50%; top: 50%; width: 22em; height: 6em; margin: -3em 0 0 -11em; border-radius: 50%;
+  background: radial-gradient(closest-side, transparent 30%, rgba(255, 176, 110, .28) 55%, rgba(255, 138, 76, .12) 80%, transparent);
+  transform: rotate(-8deg); }
+.sw2-doc { width: 2.3em; height: 3em; border-radius: .2em; box-shadow: 0 0 0 .12em #1d1d1f;
+  background: #fff8f0 repeating-linear-gradient(180deg, transparent 0 .42em, rgba(180, 56, 15, .45) .42em .52em) .35em .5em / 1.4em 2em no-repeat; }
+.sw2-doc.s1 { left: 8%; top: 14%; transform: rotate(-18deg) scale(.95); }
+.sw2-doc.s2 { left: 80%; top: 12%; transform: rotate(14deg) scale(.8); }
+.sw2-doc.s3 { left: 20%; top: 66%; transform: rotate(10deg) scale(.7); }
+.sw2-doc.s4 { left: 64%; top: 30%; transform: rotate(-30deg) scale(.5); opacity: .8; }
+/* born: the component as a planet, with its window */
+.sw2-star.small + .sw2-planet { left: 30%; top: 64%; }
+.sw2-planet { width: 4em; height: 4em; margin: -2em 0 0 -2em; border-radius: 50%; background: #ffb27a;
+  box-shadow: inset -1em -.7em 0 #c9743f, inset .5em .4em 0 #ffe0c2, 0 0 0 .16em #1d1d1f; }
+.sw2-star.small { left: 14%; top: 22%; }
+.sw2-card { left: 42%; top: 18%; width: 11em; padding: 2.2em 1.1em 1.1em; border-radius: .6em; background: #fff; color: #1d1d1f; font-style: normal;
+  box-shadow: 0 0 0 .16em #1d1d1f, 0 0 2.4em .3em rgba(255, 216, 184, .5); transform: rotate(2deg); }
+.sw2-card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1.3em; border-radius: .6em .6em 0 0; border-bottom: .14em solid #1d1d1f;
+  background: radial-gradient(circle at .8em 50%, #ef6a5e 0 .22em, transparent .24em), radial-gradient(circle at 1.5em 50%, #f3bf4f 0 .22em, transparent .24em),
+    radial-gradient(circle at 2.2em 50%, #5fc454 0 .22em, transparent .24em) #f4ede8; }
+.sw2-card b { display: block; font: 800 1.5em/1.1 var(--sans); }
+.sw2-card em { display: block; margin: .5em 0 .8em; font: 500 1em/1.2 var(--sans); }
+.sw2-card u { display: inline-block; padding: .35em .8em; border-radius: .5em; background: #e8512a; color: #fff; text-decoration: none; font: 700 .9em/1 var(--sans);
+  box-shadow: 0 0 0 .14em #1d1d1f, .15em .2em 0 .14em #1d1d1f; }
+/* refused: the shell lights red where the document hit it */
+.sw2-shell { left: 50%; top: 50%; width: 13em; height: 13em; margin: -6.5em 0 0 -6.5em; border-radius: 50%;
+  background: radial-gradient(circle at 82% 22%, rgba(255, 60, 40, .55), transparent 28%);
+  box-shadow: inset 0 0 1.6em rgba(255, 176, 110, .25); border: .12em solid rgba(255, 90, 70, .5); }
+.sw2-doc.big { left: auto; right: 2%; top: 4%; width: 6.2em; height: 8em; border-radius: .35em; transform: rotate(-8deg);
+  background-size: 3.6em 5em; background-position: 1em 1.4em; box-shadow: 0 0 0 .18em #1d1d1f, .25em .35em 0 .18em #1d1d1f; }
+.sw2-bad { position: absolute; left: .8em; top: 4.6em; padding: .1em .3em; border-radius: .2em; font: 700 .95em/1 var(--mono); color: #c8102e;
+  background: #fff0ee; text-decoration: underline wavy #c8102e; }
+.sw2-stop { left: 66%; top: 10%; width: 2.6em; height: 2.6em; border-radius: 50%; display: grid; place-items: center;
+  font: 700 1.4em/1 var(--sans); color: #fff; background: #c8102e; box-shadow: 0 0 0 .1em #1d1d1f, 0 0 0 .2em #fff4ec, 0 0 1.4em #ff4a2a; }
+/* orbit: the components going round, and one turned away */
+.sw2-orbit { left: 50%; top: 50%; border-radius: 50%; border: .1em solid rgba(255, 184, 128, .45); transform: rotate(-8deg); }
+.sw2-orbit.o1 { width: 12em; height: 4em; margin: -2em 0 0 -6em; }
+.sw2-orbit.o2 { width: 18em; height: 6em; margin: -3em 0 0 -9em; }
+.sw2-orbit.o3 { width: 24em; height: 8em; margin: -4em 0 0 -12em; }
+.sw2-orbit ~ .sw2-star.small { left: 50%; top: 50%; }
+.sw2-moon { width: 1.6em; height: 1.6em; margin: -.8em 0 0 -.8em; border-radius: 50%; box-shadow: inset -.4em -.3em 0 rgba(26, 15, 31, .35), 0 0 0 .12em #1d1d1f; }
+.sw2-moon.m1 { left: 33%; top: 60%; background: #ffb27a; }
+.sw2-moon.m2 { left: 68%; top: 38%; background: #e8512a; }
+.sw2-moon.m3 { left: 24%; top: 41%; background: #d9b8e6; width: 1.3em; height: 1.3em; }
+.sw2-moon.m4 { left: 77%; top: 63%; background: #ffd27a; width: 2em; height: 2em; }
+.sw2-moon.m5 { left: 52%; top: 81%; background: #c9a0dc; }
+.sw2-moon.bad { left: 90%; top: 14%; background: #d9b8e6; box-shadow: inset -.4em -.3em 0 rgba(26, 15, 31, .35), 0 0 0 .12em #1d1d1f, 0 0 1em .2em rgba(255, 60, 40, .8); }
+.sw2-stop.far { left: 82%; top: 2%; width: 2em; height: 2em; font-size: 1.1em; }
+
+/* the words arrive, a line at a time */
+.sw-words > * { transition: opacity .6s cubic-bezier(.2, .7, .2, 1), transform .6s cubic-bezier(.2, .7, .2, 1); }
+.sw-shot.cued .sw-words > * { opacity: 0; transform: translateY(8px); }
+.sw-shot.rolling .sw-words > * { opacity: 1; transform: none; }
+.sw-shot.rolling .sw-words > :nth-child(2) { transition-delay: .25s; }
+.sw-shot.rolling .sw-words > :nth-child(3) { transition-delay: .5s; }
+.sw-shot.rolling .sw-words > :nth-child(4) { transition-delay: .7s; }
+.sw-shot.rolling .sw-words > :nth-child(n+5) { transition-delay: .9s; }
+
+@media (max-width: 720px) {
+  .sw-shot { grid-template-columns: 1fr; gap: 1rem; }
+  .sw2 { height: clamp(13rem, 62vw, 18rem); }
+  .sw-pair { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sw-story *, .sw-story *::before, .sw-story *::after { animation: none !important; transition: none !important; }
+}
+
+/* ---- the 3D world, when it runs ------------------------------------------------------------------
+ * The canvas sits behind the story; the CSS pictures step aside but keep their room, so the camera
+ * has a place on screen to put each subject. A soft dark field behind each column of words keeps
+ * every word at 4.5:1 or better, whatever light passes behind it. */
+.sw-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; opacity: 0; transition: opacity .6s ease; }
+.sw-canvas.is-on { opacity: 1; }
+.sw-on .sw-story { background: transparent; }
+.sw-on .sw2 > *, .sw-on .sw2::before { visibility: hidden; }
+.sw-on .sw-shot { min-height: 92vh; border-bottom-color: transparent; }
+.sw-on .sw-words { isolation: isolate; text-shadow: 0 1px 2px #120a18, 0 0 18px #120a18; }
+.sw-on .sw-words pre, .sw-on .sw-words .sw-page, .sw-on .sw-words code { text-shadow: none; }
+.sw-on .sw-words::before { content: ""; position: absolute; z-index: -1; inset: -2rem -2.5rem; pointer-events: none; border-radius: 2.5rem;
+  background: rgba(18, 10, 24, .84); filter: blur(22px); }
+@media (max-width: 720px) {
+  .sw-on .sw-shot { min-height: 0; padding-top: 0; }
+  .sw-on .sw2 { height: 52vh; }
+  .sw-on .sw-words::before { inset: -1.2rem -1rem; }
+}

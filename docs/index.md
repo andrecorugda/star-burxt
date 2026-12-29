@@ -22,6 +22,157 @@ landing: true
 <p class="lp-note">Works with the UI libraries you already use — Tailwind, Bootstrap, Shoelace and any web component. <a href="{{ site.baseurl }}/guides/ui-libraries.html">How</a></p>
 </div>
 
+<!-- THE STORY -->
+<!-- Four beats, played as you scroll, in the same shape as burxt-lang.org's story: documents fall into
+     a star, and the components it makes go round it. Every fact is in the HTML below; the 3D world
+     behind it (assets/starworld.js, styled by assets/starworld.css) is decoration, and the CSS picture
+     in each beat is what a reader sees without JavaScript, without WebGL, with motion reduced, or with
+     Save-Data.
+
+     What each beat rests on, captured 2026-12-29 with Burxt 1.7.0 and star-check built from
+     examples/check.bx, both at caac0ef and with the working tree of that day, which agreed on every
+     line quoted here:
+     - Counter.sbmx (the document shown): `Counter.sbmx: no problems`.
+     - the same document with `cuont` in the slot, and again with `cuont` in the handler: both
+       `error: unknown variable: cuont`.
+     - examples/App.sbmx with its `Missing` case taken out: the `match` line quoted.
+     - examples/Page.sbmx with the badge's amount bound to model.name, which is text: refused with "`amount`
+       (argument 1) must be Int, but it has type String". The NAME of the call differs between the two
+       builds (`badge` at caac0ef, `badge_part` in the working tree), so the page quotes only the part
+       both printed.
+     - "a button reaches the page as a number, and one listener handles all of them":
+       guide/06-putting-it-on-a-page.md. The libraries: guides/ui-libraries.md. -->
+<div class="sw-load" hidden><link rel="stylesheet" href="{{ site.baseurl }}/assets/starworld.css?v={{ site.time | date: "%s" }}"></div>
+{% raw %}
+<section class="sw-story" aria-label="What star-burxt does, in four scenes">
+
+<div class="sw-shot" data-world="collapse" data-shot>
+<div class="sw-pic sw2" aria-hidden="true"><span class="sw2-disk"></span><i class="sw2-doc s1"></i><i class="sw2-doc s2"></i><i class="sw2-doc s3"></i><i class="sw2-doc s4"></i><span class="sw2-star"></span></div>
+<div class="sw-words">
+<p class="sw-line">A front end, written as documents.</p>
+<h2 class="sw-big">Each one becomes a&nbsp;component.</h2>
+<p class="sw-sub">A <code>.sbmx</code> file is markup and the logic that goes with it, in one file.
+star-burxt turns it into a component that renders, responds to clicks, holds state, fetches and
+routes.</p>
+<p class="sw-sub">No build config and no JavaScript to write. And <strong>every document is checked,
+buttons included</strong>, before the page exists. Scroll on and watch one.</p>
+</div>
+</div>
+
+<div class="sw-shot" data-world="born" data-shot>
+<div class="sw-pic sw2" aria-hidden="true"><span class="sw2-star small"></span><span class="sw2-planet"></span><i class="sw2-card"><b>Counter</b><em>The count is 1.</em><u>increment</u></i></div>
+<div class="sw-words">
+<p class="sw-line">One document, one component.</p>
+<h2 class="sw-big">The count is 0. Click.&nbsp;1.</h2>
+<div class="sw-pair">
+<pre class="sw-doc">:props: count: Int
+:!props:
+
+# Counter
+
+The count is {{ to_string(count) }}.
+
+:button: on:click=count + 1
+increment
+:!button:</pre>
+<div class="sw-page"><p class="sw-page-h">Counter</p><p>The count is <strong>0</strong>.</p><span class="sw-btn">increment</span></div>
+</div>
+<p class="sw-sub"><code>on:click=count + 1</code> is the whole handler: an expression that gives the
+next count. Nothing executable goes into your markup. A button reaches the page as a number, and one
+listener handles all of them.</p>
+<pre class="sw-term is-ok">Counter.sbmx: no problems</pre>
+</div>
+</div>
+
+<div class="sw-shot" data-world="refused" data-shot>
+<div class="sw-pic sw2" aria-hidden="true"><span class="sw2-star"></span><span class="sw2-shell"></span><i class="sw2-doc big"><b class="sw2-bad">cuont</b></i><b class="sw2-stop">✕</b></div>
+<div class="sw-words">
+<p class="sw-line">Misspell one name?</p>
+<h2 class="sw-big">Turned back before the page&nbsp;exists.</h2>
+<pre class="sw-doc">:props: count: Int
+:!props:
+
+# Counter
+
+The count is {{ to_string(<mark>cuont</mark>) }}.</pre>
+<pre class="sw-term is-bad">error: unknown variable: cuont</pre>
+<p class="sw-sub">A slot or a handler that names something that is not there is refused, with the
+name it could not find. Make the same slip inside the button, <code>on:click=cuont + 1</code>, and it
+is refused the same way, <strong>before anyone has clicked it</strong>.</p>
+<p class="sw-fine">Both are the first line of real output from <code>star check</code>, which printed
+<code>error: unknown variable: cuont</code> for the slot and for the button.
+<a href="refusals.html">Every refusal, and what to write instead →</a></p>
+</div>
+</div>
+
+<div class="sw-shot" data-world="orbit" data-shot>
+<div class="sw-pic sw2" aria-hidden="true"><span class="sw2-orbit o1"></span><span class="sw2-orbit o2"></span><span class="sw2-orbit o3"></span><span class="sw2-star small"></span><i class="sw2-moon m1"></i><i class="sw2-moon m2"></i><i class="sw2-moon m3"></i><i class="sw2-moon m4"></i><i class="sw2-moon m5"></i><i class="sw2-moon bad"></i><b class="sw2-stop far">✕</b></div>
+<div class="sw-words">
+<p class="sw-line">Components make an app.</p>
+<h2 class="sw-big">Each one checked where it&nbsp;joins.</h2>
+<p class="sw-sub">A page brings in another component with <code>use</code> and gives it values in
+one line:</p>
+<pre class="sw-doc">:Badge: amount={{ model.unread }} tone=unread
+:!Badge:</pre>
+<p class="sw-sub">Hand it text where it asks for a number and the call is refused:
+<code>`amount` (argument 1) must be Int, but it has type String</code>. Forget a screen in a router
+and the build fails:</p>
+<pre class="sw-term is-bad">error: this `match` on `Route` does not handle `Missing`. Every variant must be handled — that is what makes adding a variant later a compile error instead of a silent fall-through.</pre>
+<p class="sw-sub">Bring the UI library you already use. <strong>Tailwind, Bootstrap, Shoelace and
+any web component work</strong>: a class is an attribute value like any other, and
+<code>:sl-button:</code> is an element like any other. <a href="guides/ui-libraries.html">Using a UI
+library →</a></p>
+<p class="sw-fine">Underneath are <a href="https://burxt-lang.org">Burxt</a>, the language that
+checks it all, and <a href="https://bmx.burxt-lang.org">BMX</a>, the document format.</p>
+</div>
+</div>
+
+</section>
+{% endraw %}
+<script>
+/* The story's words arrive as each beat comes into view. The page holds every beat finished; this
+   cues a beat (its first frame) only where it can also play it, so without JavaScript, or with
+   motion reduced, every word is simply there. */
+(function () {
+  if (!('IntersectionObserver' in window)) return;
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var shots = document.querySelectorAll('.sw-story [data-shot]');
+  shots.forEach(function (s) { s.classList.add('cued'); });
+  var io = new IntersectionObserver(function (seen) {
+    seen.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      io.unobserve(e.target);
+      requestAnimationFrame(function () { e.target.classList.add('rolling'); });
+    });
+  }, { threshold: 0.2 });
+  shots.forEach(function (s) { io.observe(s); });
+})();
+/* The star world. A three.js scene drawn in the family's hand sits behind the story and the camera
+   moves through it as you scroll. It is only decoration: every word and document stays in the HTML.
+   It loads only when the story comes near, only with WebGL, never with motion reduced, never with
+   Save-Data, and not on a small screen without WebGL2. Anything else keeps the CSS pictures. */
+(function () {
+  if (!('IntersectionObserver' in window) || !window.matchMedia) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (navigator.connection && navigator.connection.saveData) return;
+  var probe = document.createElement('canvas'), gl2 = null, gl = null;
+  try { gl2 = probe.getContext('webgl2'); gl = gl2 || probe.getContext('webgl'); } catch (e) { return; }
+  if (!gl) return;
+  if (!gl2 && matchMedia('(max-width: 700px)').matches) return;
+  var lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+  var story = document.querySelector('.sw-story');
+  if (!story) return;
+  var io = new IntersectionObserver(function (seen) {
+    if (!seen[0].isIntersecting) return;
+    io.disconnect();
+    import('{{ site.baseurl }}/assets/starworld.js?v={{ site.time | date: "%s" }}')
+      .then(function (m) { m.start(); })
+      .catch(function (e) { if (window.console) console.warn('star world not started:', e); });
+  }, { rootMargin: '600px 0px' });
+  io.observe(story);
+})();
+</script>
+
 <section class="lp-cinema" aria-labelledby="try-now">
 <div class="lp-cinema-in">
 <div class="lp-cinema-copy">
